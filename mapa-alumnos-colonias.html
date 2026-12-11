@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Procedencia de alumnos por colonia</title>
+<meta name="claude:search" content="Mapa de calles interactivo, como un mapa en línea, con las escuelas primarias y secundarias de una zona y burbujas por colonia que muestran cuántos alumnos de una secundaria viven ahí. A un lado, un tablero con menú de pestañas: resumen, detalle de la colonia seleccionada, distancias, otras escuelas, tabla y ajustes, con gráficas de dona, barras y burbujas. Se pueden filtrar grado y turno, arrastrar puntos para corregirlos y subir un nuevo archivo de datos.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: herramienta de trabajo seria, como el tablero de un periódico: cifras claras, nada de adorno.
+   IDEA: un mapa de navegación con burbujas de "pasajeros" por colonia y la escuela como destino.
+   PICTURE: el mapa real ocupa la mitad izquierda; las gráficas viven en pestañas a la derecha.
+   COLOUR and TYPE: blanco/noche, azul de la 21, violeta secundarias, rojo primarias, rampa turquesa de distancia, naranja "otra secundaria más cerca". Figtree.
+   LAYOUT: barra superior con filtros; mapa | divisor arrastrable | tablero con pestañas; en celular se alterna Mapa/Tablero. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#14181f,#e9edf2);--mute:light-dark(#5b6472,#9aa4b2);--line:light-dark(#e3e7ec,#262d38);--card:light-dark(#f5f7f9,#161b23);--ours:light-dark(#257de0,#338ced);--prim:light-dark(#ec4647,#eb6263);--sec:light-dark(#6a4ce2,#9887ef);--part:light-dark(#f2a600,#d28e05);--warn:light-dark(#f47230,#e76624)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{min-height:40px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--ours);outline-offset:2px}
+select,input[type=search],input[type=text]{min-height:40px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body data-v="map">
+
+<style>
+.bar{flex:none;display:flex;align-items:center;gap:8px 16px;padding:8px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ttl{display:flex;flex-direction:column;line-height:1.2;margin-right:auto}.ttl b{font-size:18px;font-weight:800}.ttl span{color:var(--mute);font-size:13px}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ctl label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+#selCol{max-width:240px;font-weight:600;color:var(--ink)}
+.brand{font-size:12px;color:var(--mute)}
+@media(max-width:900px){.bar{padding:6px 10px}.ttl span,.brand{display:none}.ctl{width:100%}.ctl label{flex:1 1 40%}.ctl label:first-child{flex-basis:100%}.ctl label select{flex:1;width:100%}.ctl .lt{display:none}}
+</style>
+<header class="bar">
+  <div class="ttl"><b>Procedencia de alumnos por colonia</b><span>Esc. Sec. Gral. “21 de Noviembre” · Esquipulas, Santa Cruz Xoxocotlán</span></div>
+  <div class="ctl">
+    <label><span class="lt">Colonia</span><select id="selCol" aria-label="Seleccionar colonia"></select></label>
+    <label><span class="lt">Grado</span><select id="fGr" aria-label="Grado"><option value="0">Todos los grados</option><option value="1">1°</option><option value="2">2°</option><option value="3">3°</option></select></label>
+    <label><span class="lt">Turno</span><select id="fTu" aria-label="Turno"><option value="-1">Ambos turnos</option><option value="0">Matutino</option><option value="1">Mixto</option></select></label>
+  </div>
+  <span class="brand">powered by elprofe chan</span>
+</header>
+
+<style>
+.app{flex:1;display:grid;grid-template-columns:minmax(320px,var(--lw,58%)) 8px minmax(380px,1fr);min-height:0}
+.pane{position:relative;min-height:0}
+#map{position:absolute;inset:0;background:light-dark(#e8ecef,#1a1f27)}
+#map.nobase{background-color:light-dark(#eef1f4,#141920);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:48px 48px}
+.split{cursor:col-resize;background:var(--line);position:relative;touch-action:none}.split::after{content:"";position:absolute;top:50%;left:2px;width:4px;height:40px;margin-top:-20px;border-radius:2px;background:var(--mute);opacity:.5}
+.mui{position:absolute;top:10px;right:10px;z-index:500;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.seg2{display:flex;background:var(--bg);border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.25);overflow:hidden}.seg2 button{border:0;border-radius:0;min-height:38px}.seg2 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.mbtn{box-shadow:0 1px 4px rgba(0,0,0,.25);border:0;min-height:38px;font-weight:600}.mbtn[aria-pressed=true]{background:var(--warn);color:#fff}
+.lay{background:var(--bg);border-radius:10px;box-shadow:0 1px 6px rgba(0,0,0,.25);padding:8px 12px;display:none;font-size:14px}#lay{max-height:min(62vh,560px);overflow:auto;width:min(300px,80vw)}.lay .lh{font-size:12px;color:var(--mute);margin-top:6px}.lay .ind{padding-left:26px;font-size:13px}.lay .chips{display:flex;flex-wrap:wrap;gap:0 10px}.lay .chips label{min-height:30px}.lay i{font-style:normal;color:var(--mute);font-size:12px;margin-left:auto}.lay .sw{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}.lay .two{display:flex;gap:6px}.lay .two button{flex:1;min-height:32px}.lay select{min-height:30px;font-size:13px;padding:0 4px}.lay.on{display:grid;gap:4px}#fixBox input{width:100%}#fixBox .note{display:block}.lay label{display:flex;gap:8px;align-items:center;min-height:32px;cursor:pointer}.lay input{width:17px;height:17px;accent-color:var(--ours)}
+.legend{position:absolute;left:10px;bottom:22px;z-index:500;background:var(--bg);border-radius:10px;box-shadow:0 1px 6px rgba(0,0,0,.25);padding:8px 12px;font-size:12.5px;display:grid;gap:4px;max-width:230px}
+.legend .r{display:flex;align-items:center;gap:7px}.legend i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--c)}.legend i.rg{background:none;border:3px solid var(--warn)}
+.ramp{display:flex;height:9px;border-radius:3px;overflow:hidden;margin-top:2px}.ramp i{flex:1;border-radius:0;height:9px;width:auto}
+.ramp+div{display:flex;justify-content:space-between;color:var(--mute);font-size:11.5px}
+#legT{display:none;font-weight:600}
+#warn,#editBar{position:absolute;left:50%;transform:translateX(-50%);z-index:600;max-width:min(560px,92%);border-radius:10px;padding:8px 12px;font-size:13.5px;box-shadow:0 1px 6px rgba(0,0,0,.25);display:none}
+#warn{top:10px;background:var(--bg)}#editBar{bottom:22px;background:var(--warn);color:#fff;align-items:center;gap:10px}#editBar button{background:#fff;color:#000;border:0;min-height:34px;flex:none}
+@media(max-width:900px){.legend{bottom:12px;max-width:180px;font-size:12px}.legend .x{display:none}#legT{display:block}.legend:not(.open) .r,.legend:not(.open) .ramp,.legend:not(.open) .ramp+div{display:none}#warn{top:auto;bottom:70px}}
+/* marcadores */
+.bub{position:relative;display:grid;place-items:center;border-radius:50%;background:var(--c);color:var(--tc);font-weight:800;font-size:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);transition:transform .15s}
+.bub.w{border:3px solid var(--warn)}.bub.sel{outline:3px solid var(--ink);outline-offset:2px;transform:scale(1.12)}.bub.dim{opacity:.45}
+.bub em{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:3px;font-style:normal;font-weight:700;font-size:11.5px;white-space:nowrap;color:#14181f;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;pointer-events:none}
+.pin{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--c);border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.4);display:grid;place-items:center}.pin b{transform:rotate(45deg);color:#fff;font-size:11px;font-weight:800}
+.pin.big{width:40px;height:40px}.pin.big b{font-size:14px}
+.pulse{position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;border:3px solid var(--ours);animation:pl 2s infinite;pointer-events:none}
+@keyframes pl{from{transform:scale(.4);opacity:.9}to{transform:scale(1.6);opacity:0}}
+.leaflet-tooltip.tt{font:600 12px Figtree,sans-serif;padding:3px 7px;border-radius:6px}
+.leaflet-popup-content{font:14px/1.45 Figtree,sans-serif;margin:12px 14px}.pp b.n{font-size:26px;font-weight:800;display:block;line-height:1.1}.pp button{margin-top:8px;min-height:36px;background:var(--ours);color:#fff;border:0;font-weight:600}
+.leaflet-container{font-family:Figtree,sans-serif}
+</style>
+<main class="app" id="app">
+  <section class="pane" id="mapPane" aria-label="Mapa">
+    <div id="map"></div>
+    <div class="mui">
+      <div class="seg2" id="baseSeg"><button data-b="map" aria-pressed="true">Mapa</button><button data-b="sat" aria-pressed="false">Satélite</button><button data-b="osm" aria-pressed="false">OSM</button></div>
+      <button class="mbtn" id="fixBtn" aria-expanded="false">Ubicar la 21</button>
+      <div class="lay" id="fixBox" style="max-width:290px"><b style="font-size:14px">Coordenadas exactas de la 21</b><span class="note" style="font-size:12.5px">En Google Maps, clic derecho (o mantén presionado) sobre la escuela, copia los números y pégalos aquí. También sirve el enlace de Google Maps.</span><input type="text" id="fixIn" placeholder="17.0xxxx, -96.7xxxx" aria-label="Coordenadas de la escuela"><button id="fixGo" style="background:var(--ours);color:#fff;border:0;font-weight:600">Colocar la 21 aquí</button><span class="note" id="fixMsg" style="font-size:12.5px"></span></div>
+      <button class="mbtn" id="layBtn" aria-expanded="false">Capas</button>
+      <div class="lay" id="lay">
+        <b class="lh">Escuelas en el mapa</b>
+        <div class="two"><button data-all="1">Todas</button><button data-all="0">Ninguna</button></div>
+        <label><input type="checkbox" data-f="prim" checked><span class="sw" style="--c:var(--prim)"></span>Primarias <i id="nPrim"></i></label>
+        <label class="ind"><input type="checkbox" data-f="primNear" checked>Solo cerca de Esquipulas:&nbsp;<select id="primKm" aria-label="Radio en km"><option value="1">1 km</option><option value="1.5" selected>1.5 km</option><option value="2">2 km</option><option value="3">3 km</option></select></label>
+        <label><input type="checkbox" data-f="sec" checked><span class="sw" style="--c:var(--sec)"></span>Secundarias <i id="nSec"></i></label>
+        <div class="ind chips"><label><input type="checkbox" data-f="gen" checked>Generales</label><label><input type="checkbox" data-f="tec" checked>Técnicas</label><label><input type="checkbox" data-f="tele" checked>Telesecundarias</label><label><input type="checkbox" data-f="fed" checked>Federales</label><label><input type="checkbox" data-f="part" checked>Particulares</label></div>
+        <label><input type="checkbox" data-f="col" checked><span class="sw" style="--c:var(--part)"></span>Colegios particulares <i id="nCol"></i></label>
+        <label><input type="checkbox" data-l="mbx" checked>Incluir escuelas registradas en Mapbox</label>
+        <b class="lh">Zona</b>
+        <label><input type="checkbox" id="xoOnly" checked>Solo Santa Cruz Xoxocotlán</label>
+        <b class="lh">Capas</b>
+        <label><input type="checkbox" data-l="col" checked>Colonias (alumnos)</label>
+        <label><input type="checkbox" data-l="ring" checked>Anillos de 1, 2, 3 y 5 km</label>
+        <label><input type="checkbox" data-l="lines">Líneas de todas las colonias</label>
+        <label><input type="checkbox" data-l="names" checked>Nombres de colonias</label>
+        <label><input type="checkbox" data-l="mbx" checked>Más escuelas (Mapbox)</label>
+      </div>
+      <button class="mbtn" id="editBtn" aria-pressed="false">Mover puntos</button>
+    </div>
+    <div class="legend" id="legend">
+      <button id="legT" style="min-height:30px;border:0;padding:0;background:none;text-align:left">Simbología ▾</button>
+      <div class="r"><i style="--c:var(--ours)"></i>Sec. “21 de Noviembre”</div>
+      <div class="r"><i style="--c:var(--sec)"></i>Otras secundarias</div>
+      <div class="r"><i style="--c:var(--prim)"></i>Primarias</div>
+      <div class="r"><i style="--c:var(--part)"></i>Colegio particular</div>
+      <div class="r"><i class="rg"></i>Colonia con otra secundaria más cerca</div>
+      <div class="r x" style="margin-top:4px">Burbuja = alumnos · color = distancia</div>
+      <div class="ramp" id="ramp"></div><div><span>cerca</span><span>&gt; 5 km</span></div>
+    </div>
+    <div id="warn" role="status"></div>
+    <div id="editBar" role="status"><span id="editTxt">Arrastra las colonias y escuelas a su lugar real. Si mueves la 21, se mueven con ella los puntos que no hayas corregido.</span><button id="editDone">Listo</button></div>
+  </section>
+  <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Cambiar tamaño" tabindex="0"></div>
+
+<style>
+.dash{display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+.tabs{flex:none;display:flex;overflow-x:auto;border-bottom:1px solid var(--line);padding:0 8px;scrollbar-width:none}
+.tabs button{flex:none;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;min-height:48px;white-space:nowrap;color:var(--mute);font-weight:600;padding:0 12px}
+.tabs button[aria-selected=true]{border-bottom-color:var(--ours);color:var(--ink)}
+.body{flex:1;overflow:auto;padding:16px 18px 28px}
+.panel{display:none}.panel.on{display:block}
+.hl{font-size:clamp(20px,2.1vw,26px);line-height:1.15;font-weight:800;margin:0 0 4px;text-wrap:balance}.sub{color:var(--mute);font-size:13.5px;margin:0 0 14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border-radius:12px;padding:10px 12px}.kpi b{display:block;font-size:26px;line-height:1.1;font-weight:800;font-variant-numeric:tabular-nums}.kpi small{color:var(--mute);font-size:12.5px;line-height:1.25;display:block}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid .full{grid-column:1/-1}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.card h3{margin:0;font-size:15px}.card p.n{margin:0 0 6px;color:var(--mute);font-size:12.5px}
+.ch{position:relative;height:220px}.ch.t{height:300px}.ch.s{height:190px}
+.nochart{color:var(--mute);font-size:13px;padding:30px 0;text-align:center}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--mute);font-size:12.5px;font-weight:600;position:sticky;top:0;background:var(--bg)}td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr[data-col]{cursor:pointer}tbody tr[data-col]:hover{background:var(--card)}th button{all:unset;cursor:pointer}
+.tw{overflow:auto;max-height:none}
+.tag{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:20px;background:var(--card);color:var(--mute)}.tag.w{background:var(--warn);color:#fff}
+.verdict{border-left:4px solid var(--c);background:var(--card);border-radius:10px;padding:10px 12px;margin:0}
+.empty{text-align:center;padding:40px 12px;color:var(--mute)}.empty b{display:block;font-size:18px;color:var(--ink);margin-bottom:6px}
+.big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.big b{font-size:48px;line-height:1;font-weight:800}
+.list{list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:14px}.list li{display:flex;gap:8px;align-items:center}.list li span:last-child{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mute)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.row>*{flex:1 1 140px}
+textarea{width:100%;min-height:90px;font:12.5px/1.4 ui-monospace,monospace;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
+.note{color:var(--mute);font-size:13px}
+.mnav{display:none}
+@media(max-width:1100px){.grid{grid-template-columns:1fr}}
+@media(max-width:900px){.app{grid-template-columns:1fr}.split{display:none}body[data-v=map] #dashPane,body[data-v=dash] #mapPane{display:none}
+ .mnav{display:flex;flex:none;border-top:1px solid var(--line)}.mnav button{flex:1;border:0;border-radius:0;min-height:50px;font-weight:700;color:var(--mute);background:var(--bg)}.mnav button[aria-pressed=true]{color:var(--ours);box-shadow:inset 0 3px 0 var(--ours)}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.body{padding:14px 12px 24px}}
+@media(max-width:560px){.grid{grid-template-columns:1fr}.stack thead{display:none}.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:9em;white-space:normal;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-9em;color:var(--mute)}}
+</style>
+  <section class="pane dash" id="dashPane" aria-label="Tablero">
+    <nav class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-t="res" aria-selected="true">Resumen</button>
+      <button role="tab" data-t="col" aria-selected="false">Colonia</button>
+      <button role="tab" data-t="dis" aria-selected="false">Distancias</button>
+      <button role="tab" data-t="esc" aria-selected="false">Otras escuelas</button>
+      <button role="tab" data-t="tab" aria-selected="false">Tabla</button>
+      <button role="tab" data-t="aju" aria-selected="false">Ajustes</button>
+    </nav>
+    <div class="body" id="body">
+      <div class="panel on" id="p-res"></div>
+      <div class="panel" id="p-col"></div>
+      <div class="panel" id="p-dis"></div>
+      <div class="panel" id="p-esc"></div>
+      <div class="panel" id="p-tab"></div>
+      <div class="panel" id="p-aju">
+        <h2 class="hl">Datos y ubicaciones</h2>
+        <div class="grid">
+          <div class="card full"><h3>Datos de alumnos</h3><p class="note" id="fuente"></p>
+            <p style="margin:6px 0">Para actualizar, sube el JSON exportado del Sistema de Credenciales. Solo se guardan totales por colonia, grado y turno; ningún nombre ni domicilio.</p>
+            <div class="row"><input type="file" id="up" accept=".json,application/json" aria-label="Subir JSON de credenciales"><button id="resetData">Volver a los datos originales</button></div><p class="note" id="upmsg"></p></div>
+          <div class="card full" style="border-color:var(--ours)"><h3>1 · Ubica la 21 con sus coordenadas exactas</h3>
+            <p style="margin:6px 0">Abre Google Maps, haz clic derecho (en celular, mantén presionado) sobre la escuela y toca los números que aparecen arriba (por ejemplo <b>17.02xxx, -96.72xxx</b>) para copiarlos. Pégalos aquí; también acepta el enlace completo de Google Maps. Las demás escuelas de tus capturas se acomodan con ella.</p>
+            <div class="row"><input type="text" id="fixIn2" placeholder="17.0xxxx, -96.7xxxx" aria-label="Coordenadas de la 21"><button id="fixGo2" style="flex:0 0 auto;background:var(--ours);color:#fff;border:0;font-weight:600">Colocar la 21</button></div><p class="note" id="fixMsg2"></p></div>
+          <div class="card full"><h3>Mapbox</h3><p style="margin:6px 0">El mapa, el satélite, la ubicación de las colonias y las escuelas extra vienen de tu cuenta de Mapbox. Las colonias se buscan cada vez que abres la app (no se guardan). <span id="mbMsg" class="note"></span></p>
+            <div class="row"><input type="text" id="tokIn" placeholder="Token público pk.… (opcional)" aria-label="Token de Mapbox"><button id="tokGo" style="flex:0 0 auto">Usar este token</button><button id="mbRe" style="flex:0 0 auto">Volver a buscar colonias</button></div>
+            <p class="note">Recomendado: en account.mapbox.com crea un token público restringido a tu página de GitHub Pages y pégalo aquí.</p></div>
+          <div class="card full"><h3>2 · (Respaldo) Ubica colonias con OpenStreetMap</h3>
+            <p style="margin:6px 0">Busca cada colonia por su nombre en OpenStreetMap (gratis, sin clave) y la coloca en el mapa. Tarda uno o dos minutos. Las que no encuentre se quedan como estaban; revisa las demás en el mapa.</p>
+            <div class="row"><button id="osmBtn" style="flex:0 0 auto">Buscar colonias en OpenStreetMap</button><button id="osmClr" style="flex:0 0 auto">Quitar lo encontrado</button></div><p class="note" id="osmMsg"></p></div>
+          <div class="card full"><h3>3 · Corrige a mano lo que falte</h3>
+            <p style="margin:6px 0">Las escuelas salen de tus capturas de Google Maps; las colonias marcadas “estimada” son aproximadas. Pulsa <b>Mover puntos</b> en el mapa y arrástralas a su lugar. Empieza por la 21: si la mueves, todo lo que no has corregido se mueve con ella.</p>
+            <div class="row"><button id="goEdit">Mover puntos en el mapa</button><button id="resetPos">Restablecer ubicaciones</button></div></div>
+          <div class="card full"><h3>Escuelas del mapa</h3><p class="note">Completa los nombres cortados o agrega escuelas que falten (después de “Agregar”, toca su lugar en el mapa).</p><div id="schList"></div>
+            <div class="row"><input type="text" id="nn" placeholder="Nombre de la escuela" aria-label="Nombre de la nueva escuela"><select id="nt" aria-label="Tipo"><option value="secundaria">Secundaria</option><option value="primaria">Primaria</option><option value="particular">Colegio particular</option></select><button id="add">Agregar</button></div></div>
+          <div class="card full"><h3>Pasar ubicaciones a otra computadora</h3><textarea id="io" aria-label="Ubicaciones en JSON"></textarea>
+            <div class="row"><button id="cp">Copiar ubicaciones</button><button id="imp">Importar las pegadas</button></div><p class="note" id="iomsg"></p></div>
+        </div>
+        <p class="note">Distancias en línea recta, aproximadas. Mapas base: Esri (calles e imágenes satelitales) y © colaboradores de OpenStreetMap. Búsqueda de colonias: Nominatim / OpenStreetMap. · powered by elprofe chan</p>
+      </div>
+    </div>
+  </section>
+</main>
+<nav class="mnav" id="mnav"><button data-v="map" aria-pressed="true">Mapa</button><button data-v="dash" aria-pressed="false">Tablero</button></nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+// Reglas para agrupar domicilios por colonia (se ejecutan también en el navegador)
+const RULES=[
+ ['Cuilapam de Guerrero',/CUILAPAM DE GUERRERO|BARRIO EL CALVARIO, CUILAPAM|CUATRO HECTAREAS/],
+ ['San Pedro Ixtlahuaca',/IXTLAHUACA/],
+ ['Santa Catarina Quiané',/QUIANE/],
+ ['San Raymundo Jalpan',/JALPAN/],
+ ['Santa Cruz Mixtepec',/MIXTEPEC/],
+ ['Ampliación Independencia',/(AMPL\.?|AMPLIACION|AMP\.)\s*(DE\s*)?(COL\.?\s*)?(INDEP|INDPEN)|4. AMPL|ITABIAN/],
+ ['Independencia',/INDEPENDENCIA,|INDEPENDENCIA\s+STA|COL[\.\-]? INDEPENDENCIA|INDEPENDENCIA , STA|LAS AGUILAS/],
+ ['Granjas de Aguayo',/GRAN?A?JAS (DE )?AGUAYO/],
+ ['Rancho Aguayo',/RANCHO AGUAYO/],
+ ['Aguayo',/AGUAYO|OXXO/],
+ ['Rufino Tamayo',/RUF?INO TAMAYO/],
+ ['Los Cántaros',/CANTAROS/],
+ ['Mi Ranchito',/MI RANCHITO|CANTERAS/],
+ ['Monte Bello',/MONTE ?BELLO/],
+ ['Lomas de Monte Albán',/LOMAS +DE MONTE ALBAN/],
+ ['Las Culturas',/CULTURAS/],
+ ['Tenochtitlán',/TENOCH?TITLAN/],
+ ['Anáhuac',/ANAHUAC/],
+ ['Unión',/\bUNION\b|LA UNIDAD Y LA JORNADA/],
+ ['La Paz',/LA PAZ/],
+ ['El Diamante',/DIAMANTE/],
+ ['Minería',/MINERIA/],
+ ['El Mirador',/MIRADOR/],
+ ['Oriental',/ORIENTAL/],
+ ['Benito Juárez',/BENITO JUAREZ(?! *#| *NUM| +#)/],
+ ['Francisco I. Madero',/(F(CO|RANCISCO)\.? I\.? MADERO)(?! *#| *S\/N)|MADERO TSA/],
+ ['Jardines de la Ciénega',/CIENEGA/],
+ ['Nazareno',/NAZARENO/],
+ ['Lomas de Santa Cruz',/LOMAS DE SANTA CRUZ/],
+ ['La Soledad',/SOLEDAD/],
+ ['La Ascensión',/ASCENCION|ASCENSION/],
+ ['Odilón Pérez',/ODILON/],
+ ['3 de Octubre',/3 DE OCTUBRE/],
+ ['2ª Ampliación',/2(DA|A|ª)\.? AMPLIACION|2A\. AMPL/],
+ ['Colinas de San José',/COLINAS DE SAN JOSE/],
+ ['Vista Real',/VISTA REAL/],
+ ['Jardines del Sur',/JARDINES DEL SUR/],
+ ['Las Palmas',/LAS PALMAS/],
+ ['Barrio El Rosario',/EL ROSARIO/],
+ ['Barrio del Carmen',/BARRIO DEL CARMEN/],
+ ['Centro Xoxocotlán',/CENTRO|FCO\. JAVIER MINA NUM\. 61|MELCHOR OCAMPO|MARTIRES DE TACUBAYA|CAMINO REAL #743|AV\. DE LOS DEPORTES|ALDAMA # 53-B/],
+ ['INDECO',/INDECO/],
+ ['Moctezuma',/COL\. MOCTEZUMA/],
+ ['Agustín Melgar',/AGUSTIN MELGAR/],
+ ['Insurgentes',/INSURGENTES, SANTA/],
+ ['20 de Noviembre',/20 DE NOVIEMBRE/],
+ ['Progreso',/COL\. PROGRESO/],
+ ['El Paraíso',/EL PARAISO/],
+ ['Lázaro Cárdenas',/COL\. LAZARO CARDENAS/],
+ ['Ojito de Agua',/OJITO DE AGUA/],
+ ['Calicanto',/CALICANTO/],
+ ['Brasil',/BRASIL/],
+ ['Los Huertos',/HUERTOS/],
+ ['Satélite',/SATELITE/],
+ ['Rinconadas',/RINCONADAS/],
+ ['Ichi-Kolo',/ICHI/],
+ ['Geovillas Arboleda',/GEOVILLAS/],
+ ['Real de Antequera',/REAL DE ANTEQUERA/],
+ ['La Horqueta',/HORQUETA/],
+ ['Ex-Garita',/GARITA/],
+ ['San Isidro Monjas',/MONJAS/],
+ ['Esquipulas',/ESQUIPULAS|ESQ\. STA|STA\. XOXOCOTLA$|MOCTEZUMZ|CARR\. ARRAZOLA|J\.?P\.? GARCIA|^INDEPENDENCIA #/]
+];
+function normDom(s){return String(s||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim()}
+function coloniaDe(dom){
+  const n=normDom(dom);
+  if(!n||/^[X\s\.]*$/.test(n))return 'Sin dato';
+  for(const [name,re] of RULES)if(re.test(n))return name;
+  return null;
+}
+function guessColonia(dom){
+  const n=normDom(dom);const m=n.match(/(?:COL\.?|FRACC\.?|BARRIO)\s*([A-Z0-9 ]{3,30})/);
+  let g=m?m[1]:(n.split(',').map(x=>x.trim()).filter(Boolean)[1]||'');
+  g=g.replace(/\b(SANTA|STA)\b.*$/,'').trim();
+  return g?g.charAt(0)+g.slice(1).toLowerCase():'Sin ubicar';
+}
+// Agrega alumnos -> {colonia:[1°Mat,1°Mix,2°Mat,2°Mix,3°Mat,3°Mix]}
+function agregar(students){
+  const cols={},otras={};let total=0;
+  for(const s of students){
+    const g=parseInt(s.grado,10);if(!(g>=1&&g<=3))continue;
+    const t=/MIX|VESP/i.test(s.turno||'')?1:0;
+    let c=coloniaDe(s.domicilio);
+    if(!c){c='Otra: '+guessColonia(s.domicilio);otras[c]=(otras[c]||0)+1}
+    (cols[c]=cols[c]||[0,0,0,0,0,0])[(g-1)*2+t]++;total++;
+  }
+  return {total,cols,otras};
+}
+if(typeof module!=='undefined')module.exports={agregar,coloniaDe};
+
+</script>
+<script>
+{
+const AGG0={"total":476,"cols":{"El Mirador":[1,0,1,1,0,0],"Independencia":[10,2,6,4,11,0],"Ampliación Independencia":[10,0,6,1,2,2],"Esquipulas":[34,4,23,15,37,10],"Granjas de Aguayo":[1,0,2,2,5,0],"Aguayo":[3,0,4,4,3,2],"Mi Ranchito":[7,2,4,3,8,4],"Oriental":[3,1,3,0,2,0],"Monte Bello":[4,2,3,1,2,3],"La Paz":[6,3,6,4,16,1],"El Diamante":[1,0,2,0,2,0],"Tenochtitlán":[1,0,3,1,1,1],"Rufino Tamayo":[4,1,2,0,8,3],"Jardines de la Ciénega":[0,0,2,0,1,1],"2ª Ampliación":[1,0,1,1,2,0],"Francisco I. Madero":[0,0,3,0,3,1],"Las Culturas":[3,1,2,0,1,2],"Centro Xoxocotlán":[0,0,3,2,3,2],"Sin dato":[0,0,1,0,2,0],"Benito Juárez":[6,2,0,2,2,0],"Minería":[1,0,0,1,0,0],"Rancho Aguayo":[0,0,2,0,1,0],"Unión":[5,1,3,1,8,1],"Cuilapam de Guerrero":[0,1,1,0,0,1],"Anáhuac":[3,0,0,0,0,0],"Odilón Pérez":[2,0,0,0,0,1],"Calicanto":[1,0,0,0,0,0],"Ex-Garita":[1,0,0,0,0,0],"Rinconadas":[1,0,0,0,0,0],"San Pedro Ixtlahuaca":[1,0,0,0,0,0],"Lomas de Santa Cruz":[1,0,0,1,0,0],"Los Huertos":[1,0,0,0,0,0],"Las Palmas":[1,0,1,0,0,0],"Los Cántaros":[2,1,2,0,3,2],"Progreso":[0,0,1,0,0,0],"Brasil":[0,0,0,0,1,0],"La Ascensión":[0,2,1,0,0,0],"Nazareno":[2,0,1,0,0,3],"Agustín Melgar":[1,0,0,0,0,0],"Barrio El Rosario":[1,0,1,0,1,0],"Ojito de Agua":[0,0,1,0,0,0],"Moctezuma":[0,0,0,0,2,0],"Insurgentes":[1,0,0,0,0,0],"La Horqueta":[1,0,0,0,0,0],"20 de Noviembre":[0,0,1,0,0,0],"INDECO":[0,0,0,1,1,0],"Santa Catarina Quiané":[0,0,0,0,1,0],"Ichi-Kolo":[0,0,0,0,1,0],"San Isidro Monjas":[0,0,1,0,0,0],"Lomas de Monte Albán":[0,0,1,0,0,1],"3 de Octubre":[0,0,0,1,1,1],"Vista Real":[0,1,0,1,0,0],"Santa Cruz Mixtepec":[0,0,0,1,0,0],"Satélite":[0,0,0,1,0,0],"Barrio del Carmen":[0,1,0,0,0,0],"Colinas de San José":[0,1,0,1,0,1],"Geovillas Arboleda":[0,1,0,0,0,0],"Jardines del Sur":[0,0,0,0,0,2],"La Soledad":[0,0,0,2,0,1],"San Raymundo Jalpan":[0,0,0,1,0,0],"Lázaro Cárdenas":[0,2,0,0,0,0],"El Paraíso":[0,0,0,1,0,0],"Real de Antequera":[0,0,0,0,0,1]},"otras":{},"fecha":"2026-10-08"};
+const A0=[17.0149145,-96.74275939]; // la 21 según Mapbox (coincide con tus capturas); se puede corregir
+const TOKEN0='pk.eyJ1IjoiZWxwcm9mZWNoYW4iLCJhIjoiY214aTgxZDJ0MDgxbzJ4b243dnd4ZnViYiJ9.2kiWxOe-hLbHKUdm57gsYg';
+const SCH0=[
+ {id:'s21',n:'Sec. Gral. “21 de Noviembre”',t:'nuestra',dx:0,dy:0},
+ {id:'p1',n:'Primaria “Presidente Juárez”',t:'primaria',dx:-649,dy:1056},
+ {id:'p2',n:'Primaria “Juan Escutia”',t:'primaria',dx:-283,dy:905},
+ {id:'p3',n:'Primaria matutina “Miguel…”',t:'primaria',dx:-663,dy:-133},
+ {id:'p4',n:'Primaria matutina “Josefa…”',t:'primaria',dx:160,dy:-197},
+ {id:'c1',n:'TEIZCALI Colegio XOXO',t:'particular',dx:0,dy:882},
+ {id:'s1',n:'Sec. General “Lic. …”',t:'secundaria',dx:1051,dy:2376},
+ {id:'s2',n:'Secundaria de nueva creación',t:'secundaria',dx:-1398,dy:1993},
+ {id:'s3',n:'Sec. Federal “Alfonso Caso”',t:'secundaria',dx:-3802,dy:1536},
+ {id:'s4',n:'Telesecundaria',t:'secundaria',dx:-1042,dy:-996}];
+const P0={'Esquipulas':[-614,-93,'c'],'Rufino Tamayo':[-70,1110,'c'],'Monte Bello':[-1480,1510,'c'],'Rancho Aguayo':[-1550,-670,'c'],'Mi Ranchito':[260,590,'c'],'3 de Octubre':[-1330,490,'c'],'Ampliación Independencia':[543,-379,'c'],
+ 'Independencia':[216,-205,'c'],'Aguayo':[-1300,-350,'e'],'Granjas de Aguayo':[-104,-565,'c'],'Las Culturas':[-1550,1150,'e'],'Tenochtitlán':[-1150,1650,'e'],'Anáhuac':[-1350,1950,'e'],'El Mirador':[-600,1700,'e'],'Odilón Pérez':[-900,1000,'e'],'Los Cántaros':[500,1050,'e'],'El Diamante':[150,450,'e'],'Minería':[650,850,'e'],'La Paz':[1000,1350,'e'],'Unión':[1300,1700,'e'],'Oriental':[950,-250,'e'],'Benito Juárez':[1250,-700,'e'],'Francisco I. Madero':[1000,-1050,'e'],'2ª Ampliación':[250,2550,'e'],'Jardines de la Ciénega':[-250,-900,'e'],'Centro Xoxocotlán':[1012,662,'c'],'Barrio El Rosario':[850,950,'e'],'Barrio del Carmen':[1250,450,'e'],'Nazareno':[2500,2300,'e'],'Lomas de Santa Cruz':[2700,1700,'e'],'La Soledad':[700,2100,'e'],'La Ascensión':[1500,-1500,'e'],'Colinas de San José':[-2300,700,'e'],'Vista Real':[2300,1100,'e'],'Jardines del Sur':[1900,-900,'e'],'Las Palmas':[1600,1000,'e'],'INDECO':[2400,800,'e'],'Moctezuma':[-600,-450,'e'],'Lomas de Monte Albán':[-2600,2600,'e'],'Lázaro Cárdenas':[300,1500,'e'],'Calicanto':[1300,800,'e'],'Ex-Garita':[-2400,2300,'e'],'Rinconadas':[1700,1900,'e'],'Los Huertos':[1000,-1400,'e'],'Progreso':[800,-700,'e'],'Brasil':[1800,1400,'e'],'Agustín Melgar':[1200,2000,'e'],'Ojito de Agua':[-500,-1500,'e'],'Insurgentes':[700,-100,'e'],'La Horqueta':[1600,300,'e'],'20 de Noviembre':[-3600,300,'e'],'Ichi-Kolo':[2800,2000,'e'],'San Isidro Monjas':[3200,-1200,'e'],'Satélite':[1900,2400,'e'],'Geovillas Arboleda':[3000,2600,'e'],'El Paraíso':[-800,600,'e'],'Real de Antequera':[2600,2800,'e'],
+ 'Cuilapam de Guerrero':[-2200,-4300,'e'],'San Pedro Ixtlahuaca':[-6000,2500,'e'],'Santa Catarina Quiané':[-1000,-8000,'e'],'San Raymundo Jalpan':[3500,-5500,'e'],'Santa Cruz Mixtepec':[-3000,-24000,'e']};
+const ROADS=[[[-5600,-2060],[-1828,-165],[809,1161],[3800,2670]],[[-6000,1900],[-2449,987],[-1170,576],[-500,503]],[[2050,5600],[1828,2587],[1618,987],[750,-1024],[250,-3200]],[[-366,-210],[800,-347],[1700,-450]]];
+const BANDS=[1000,2000,3000,5000],BN=['< 1 km','1–2 km','2–3 km','3–5 km','> 5 km'];
+const TN={nuestra:'Nuestra escuela',primaria:'Primaria',secundaria:'Secundaria',particular:'Colegio particular'};
+const $=s=>document.querySelector(s),esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const km=d=>d<1000?Math.round(d/10)*10+' m':(d/1000).toFixed(1)+' km';
+let st={};try{st=JSON.parse(localStorage.getItem('mapa21.v2')||'{}')||{}}catch(e){st={}}
+const save=()=>{try{localStorage.setItem('mapa21.v2',JSON.stringify(st))}catch(e){}};
+let AG=st.agg||AGG0,SCH=st.sch||SCH0.map(o=>({...o}));
+const F={g:0,t:-1};let SEL=null,TAB='res',ROWS=[],EDIT=false,ADDING=null,SORT={k:'n',d:-1};
+const anchor=()=>st.anchor||A0, K=111320;
+const ll=(dx,dy)=>{const a=anchor();return [a[0]+dy/K,a[1]+dx/(K*Math.cos(a[0]*Math.PI/180))]};
+const m=(p,q)=>Math.hypot((q[1]-p[1])*K*Math.cos(p[0]*Math.PI/180),(q[0]-p[0])*K);
+const sLL=s=>s.t==='nuestra'?anchor():(s.lat!=null?[s.lat,s.lon]:ll(s.dx,s.dy));
+const cLL=n=>{const u=st.pos&&st.pos[n];if(u)return {ll:u,s:'u'};const x=MBX[n];if(x)return {ll:x,s:'m'};const o=st.osm&&st.osm[n];if(o)return {ll:o,s:'o'};const p=P0[n];return p?{ll:ll(p[0],p[1]),s:p[2]}:null};
+const ours=()=>SCH.find(s=>s.t==='nuestra');
+const ok=(g,t)=>(!F.g||F.g===g+1)&&(F.t<0||F.t===t);
+const cnt=a=>{let s=0;for(let g=0;g<3;g++)for(let t=0;t<2;t++)if(ok(g,t))s+=a[g*2+t];return s};
+const gr=(a,g)=>F.t<0?a[g*2]+a[g*2+1]:a[g*2+F.t], tu=(a,t)=>{let s=0;for(let g=0;g<3;g++)if(!F.g||F.g===g+1)s+=a[g*2+t];return s};
+const bandOf=d=>{let i=0;while(i<4&&d>=BANDS[i])i++;return i};
+function compute(){
+  const o=sLL(ours());
+  ROWS=Object.entries(AG.cols).map(([name,a])=>{const n=cnt(a),p=cLL(name),r={name,a,n,p};
+    if(p){r.d=m(p.ll,o);let b=null;for(const s of ALL())if(s.t==='secundaria'&&(!XO||inXo(s))){const d=m(p.ll,sLL(s));if(!b||d<b.d)b={s,d}}r.near=b;r.closer=!!b&&b.d+150<r.d;r.band=bandOf(r.d)}
+    return r}).filter(r=>r.n>0&&!(XO&&FORA.has(r.name))).sort((a,b)=>b.n-a.n);
+}
+const tot=()=>ROWS.reduce((s,r)=>s+r.n,0);
+function skipped(){const x=new Map();ROWS.forEach(r=>{if(r.closer){const v=x.get(r.near.s.id)||{s:r.near.s,n:0,cols:0};v.n+=r.n;v.cols++;x.set(r.near.s.id,v)}});return [...x.values()].sort((a,b)=>b.n-a.n)}
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const PL={light:{ink:'#14181f',mute:'#5b6472',line:'#e3e7ec',bg:'#ffffff',ours:'#257de0',sec:'#6a4ce2',prim:'#ec4647',part:'#f2a600',warn:'#f47230',g:['#257de0','#f47230','#00b894'],t:['#f2a600','#6a4ce2'],band:['#a7e8d8','#5fd0b5','#1fb394','#0b8a72','#075f50']},
+ dark:{ink:'#e9edf2',mute:'#9aa4b2',line:'#262d38',bg:'#0e1116',ours:'#338ced',sec:'#9887ef',prim:'#eb6263',part:'#d28e05',warn:'#e76624',g:['#338ced','#e76624','#00a888'],t:['#d28e05','#9887ef'],band:['#0f6a59','#13917a','#23b597','#5fd6bb','#aaf0dd']}};
+const C=()=>isDark()?PL.dark:PL.light;
+// la rampa del mapa siempre va sobre el mapa base, que es claro (o satélite)
+const MB=['#c9f2e7','#6fd8bf','#1fb394','#0b8a72','#075f50'],MT=['#0b3b33','#0b3b33','#ffffff','#ffffff','#ffffff'];
+$('#ramp').innerHTML=MB.map(c=>`<i style="background:${c}"></i>`).join('');
+
+/* ---------- mapa ---------- */
+let map=null,LG={},base=null,baseKind='map',tilesOk=0,tilesErr=0,mbErr=0,mbBad=false;
+const MK={col:{},sch:{}};
+function initMap(){
+  if(!window.L){$('#warn').textContent='No se pudo cargar el mapa (sin conexión a internet). El tablero sí funciona.';$('#warn').style.display='block';return}
+  map=L.map('map',{zoomControl:true,preferCanvas:false}).setView(anchor(),14);
+  ['ring','lines','fall','col','sch','sel'].forEach(k=>LG[k]=L.layerGroup().addTo(map));
+  setBase('map');
+  setTimeout(()=>{if(!tilesOk){$('#map').classList.add('nobase');$('#warn').innerHTML='El mapa de calles no se puede mostrar en esta vista previa. Ábrelo desde GitHub Pages o desde tu computadora para verlo con calles y satélite.';$('#warn').style.display='block';drawFallback()}},4500);
+  map.on('click',e=>{if(ADDING){const id='n'+Date.now().toString(36);SCH.push({id,n:ADDING.n,t:ADDING.t,lat:e.latlng.lat,lon:e.latlng.lng});st.sch=SCH;save();ADDING=null;$('#editBar').style.display=EDIT?'flex':'none';$('#editTxt').textContent=EDITTXT;refresh();return}if(!EDIT)select(null)});
+  map.on('zoomend',()=>drawCol());
+}
+function setBase(k){if(!map)return;baseKind=k;if(base)map.removeLayer(base);
+  const E='https://server.arcgisonline.com/ArcGIS/rest/services/',T=(u,o)=>L.tileLayer(u,Object.assign({maxZoom:19},o));
+  let main;
+  const MBT=st2=>T(`https://api.mapbox.com/styles/v1/mapbox/${st2}/tiles/512/{z}/{x}/{y}@2x?access_token=${TOKEN()}`,{tileSize:512,zoomOffset:-1,maxZoom:20,attribution:'© Mapbox © OpenStreetMap'});
+  if(TOKEN()&&k!=='osm'&&!mbBad){main=MBT(k==='sat'?'satellite-streets-v12':'streets-v12');base=main;main.on('tileerror',()=>{if(++mbErr>6&&!tilesOk){mbBad=true;$('#mbMsg')&&($('#mbMsg').textContent='Mapbox rechazó el token o no hay conexión; se usa el mapa de respaldo.');setBase(k)}})}
+  else if(k==='sat'){main=T(E+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Imágenes © Esri, Maxar, Earthstar Geographics'});base=L.layerGroup([main,T(E+'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{opacity:.9}),T(E+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}')])}
+  else if(k==='osm'){main=T('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© colaboradores de OpenStreetMap'});base=main}
+  else{main=T(E+'World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Mapa © Esri, HERE, Garmin, © OpenStreetMap'});base=main}
+  main.on('tileload',()=>{tilesOk++;if(tilesOk===1){$('#map').classList.remove('nobase');$('#warn').style.display='none';LG.fall&&LG.fall.clearLayers()}});base.addTo(map);
+  document.querySelectorAll('#baseSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.b===k))}
+function drawFallback(){if(!map||tilesOk)return;LG.fall.clearLayers();const c=C();ROADS.forEach(r=>L.polyline(r.map(p=>ll(p[0],p[1])),{color:isDark()?'#3b4c63':'#b9c4d2',weight:7,opacity:.9,interactive:false}).addTo(LG.fall))}
+const LAY={col:1,ring:1,lines:0,names:1,mbx:1};
+const SF=Object.assign({prim:1,primNear:1,primKm:1.5,sec:1,gen:1,tec:1,tele:1,fed:1,part:1,col:1},st.sf||{});
+let XO=st.xo!==false;const XB=[[16.975,-96.80],[17.055,-96.695]];
+const inXo=s=>{if(s.mb)return !!s.xo;const p=sLL(s);return p[0]>XB[0][0]&&p[0]<XB[1][0]&&p[1]>XB[0][1]&&p[1]<XB[1][1]};
+const subOf=s=>{const n=s.n||'';return /tele/i.test(n)?'tele':/t[eé]cnica|\bEST\b/i.test(n)?'tec':/federal/i.test(n)?'fed':/colegio|instituto|particular|centro escolar|liceo/i.test(n)?'part':'gen'};
+function visSch(s){if(s.t==='nuestra')return true;if(s.mb&&!LAY.mbx)return false;if(XO&&!inXo(s))return false;
+  if(s.t==='primaria')return !!SF.prim&&(!SF.primNear||m(sLL(s),anchor())<=SF.primKm*1000);
+  if(s.t==='secundaria')return !!SF.sec&&!!SF[subOf(s)];return !!SF.col}
+function drawRings(){LG.ring.clearLayers();const o=anchor();if(SF.prim&&SF.primNear)L.circle(o,{radius:SF.primKm*1000,color:C().prim,weight:2,dashArray:'2 6',fillColor:C().prim,fillOpacity:.04,interactive:false}).addTo(LG.ring);if(!LAY.ring)return;[1000,2000,3000,5000].forEach(r=>{L.circle(o,{radius:r,color:C().ours,weight:1.5,dashArray:'6 6',fill:false,interactive:false}).addTo(LG.ring);
+  L.marker(ll(r*Math.cos(-.5),r*Math.sin(-.5)),{interactive:false,icon:L.divIcon({className:'',html:`<span style="font:700 11.5px Figtree,system-ui,sans-serif;color:${C().ours};background:rgba(255,255,255,.85);padding:1px 5px;border-radius:5px">${r/1000} km</span>`,iconSize:[40,16],iconAnchor:[20,8]})}).addTo(LG.ring)})}
+function drawSch(){LG.sch.clearLayers();MK.sch={};const c=C();
+  const nC={primaria:0,secundaria:0,particular:0};
+  for(const s of ALL()){if(!visSch(s))continue;nC[s.t]!=null&&nC[s.t]++;
+    const big=s.t==='nuestra',col=big?c.ours:s.t==='secundaria'?c.sec:s.t==='primaria'?c.prim:c.part,lt=big?'21':s.t==='secundaria'?'S':s.t==='primaria'?'P':'C';
+    const sz=big?40:26,html=`${big?'<div class="pulse"></div>':''}<div class="pin${big?' big':''}" style="--c:${col}"><b>${lt}</b></div>`;
+    const mk=L.marker(sLL(s),{icon:L.divIcon({className:'',html,iconSize:[sz,sz],iconAnchor:[sz/2,sz*1.2]}),zIndexOffset:big?2000:1000,draggable:EDIT&&!s.mb,keyboard:true,title:s.n});
+    mk.bindTooltip(esc(s.n),{direction:'top',offset:[0,-sz],className:'tt',permanent:big||s.t==='secundaria'});
+    mk.on('click',()=>{if(!EDIT)selectSch(s.id)});
+    mk.on('dragend',e=>{const p=e.target.getLatLng();if(s.t==='nuestra'){st.anchor=[p.lat,p.lng]}else{s.lat=p.lat;s.lon=p.lng;st.sch=SCH}save();refresh()});
+    mk.addTo(LG.sch);MK.sch[s.id]=mk}
+  $('#nPrim').textContent=nC.primaria;$('#nSec').textContent=nC.secundaria;$('#nCol').textContent=nC.particular}
+function drawCol(){if(!map)return;LG.col.clearLayers();LG.lines.clearLayers();MK.col={};if(!LAY.col)return;const z=map.getZoom(),f=z>=15?1.25:z>=14?1:z>=13?.8:.62;const o=anchor();
+  for(const r of ROWS){if(!r.p)continue;const s=Math.round((17+5.6*Math.sqrt(r.n))*f),sel=SEL===r.name,dim=SEL&&!sel;
+    const name=LAY.names&&(r.n>=(z>=15?1:z>=14?9:15)||sel)?`<em>${esc(r.name)}</em>`:'';
+    const html=`<div class="bub${r.closer?' w':''}${sel?' sel':''}${dim?' dim':''}" style="width:${s}px;height:${s}px;--c:${MB[r.band]};--tc:${MT[r.band]};font-size:${Math.max(10,Math.min(16,s/2.6))}px">${r.n}${name}</div>`;
+    const mk=L.marker(r.p.ll,{icon:L.divIcon({className:'',html,iconSize:[s,s],iconAnchor:[s/2,s/2]}),zIndexOffset:sel?1500:Math.round(r.n),draggable:EDIT,keyboard:true,title:`${r.name}: ${r.n} alumnos`});
+    mk.on('click',()=>{if(!EDIT)select(r.name,true)});
+    mk.on('dragend',e=>{const p=e.target.getLatLng();st.pos=st.pos||{};st.pos[r.name]=[p.lat,p.lng];save();refresh()});
+    if(!EDIT)mk.bindTooltip(`<b>${esc(r.name)}</b> · ${r.n} alumnos${r.p?' · '+km(r.d):''}`,{direction:'top',offset:[0,-s/2],className:'tt'});
+    mk.addTo(LG.col);MK.col[r.name]=mk;
+    if(LAY.lines&&r.d>300)L.polyline([r.p.ll,o],{color:r.closer?C().warn:'#0b8a72',weight:1+Math.sqrt(r.n)/2.2,opacity:SEL?(sel?.9:.12):.45,interactive:false}).addTo(LG.lines)}}
+function drawSel(){if(!map)return;LG.sel.clearLayers();map.closePopup();const r=ROWS.find(x=>x.name===SEL);if(!r||!r.p)return;const o=anchor();
+  L.polyline([r.p.ll,o],{color:C().ours,weight:4,opacity:.9,interactive:false}).addTo(LG.sel);
+  if(r.near)L.polyline([r.p.ll,sLL(r.near.s)],{color:r.closer?C().warn:'#8a94a3',weight:3,dashArray:'8 7',interactive:false}).addTo(LG.sel);
+  const pc=tot()?Math.round(r.n*100/tot()):0;
+  L.popup({offset:[0,-8],autoPan:true,closeButton:true,maxWidth:260}).setLatLng(r.p.ll).setContent(`<div class="pp"><span style="color:#5b6472;font-size:12px">Colonia</span><br><b>${esc(r.name)}</b><b class="n">${r.n} alumnos</b><span>${pc}% del total · ${km(r.d)} a la 21</span>${r.closer?`<br><span style="color:#c4541e">Le queda más cerca: ${esc(r.near.s.n)} (${km(r.near.d)})</span>`:''}<br><button data-go="col">Ver detalle en el tablero</button></div>`).openOn(map)}
+function fly(r){if(!map||!r||!r.p)return;const pts=[r.p.ll,anchor()];if(r.near)pts.push(sLL(r.near.s));map.flyToBounds(L.latLngBounds(pts),{padding:[70,70],maxZoom:16,duration:.8})}
+
+/* ---------- gráficas ---------- */
+const CH={};
+const centerTxt={id:'ct',afterDraw(c,a,o){if(!o||o.text==null)return;const {ctx,chartArea:{left,right,top,bottom}}=c,x=(left+right)/2,y=(top+bottom)/2;ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=o.color;ctx.font='800 24px Figtree, sans-serif';ctx.fillText(o.text,x,y-7);ctx.font='12px Figtree, sans-serif';ctx.fillStyle=o.sub;ctx.fillText(o.label,x,y+14);ctx.restore()}};
+const vals={id:'vals',afterDatasetsDraw(c,a,o){if(!o||!o.on)return;const {ctx}=c;ctx.save();ctx.font='600 12px Figtree, sans-serif';ctx.fillStyle=o.color;ctx.textBaseline='middle';
+  c.data.datasets.forEach((ds,i)=>{if(o.last&&i!==c.data.datasets.length-1)return;c.getDatasetMeta(i).data.forEach((b,j)=>{const v=o.sum?c.data.datasets.reduce((s,d)=>s+(d.data[j]||0),0):ds.data[j];if(!v)return;if(c.options.indexAxis==='y'){ctx.textAlign='left';ctx.fillText(v,b.x+5,b.y)}else{ctx.textAlign='center';ctx.fillText(v,b.x,b.y-9)}})});ctx.restore()}};
+if(window.Chart){Chart.register(centerTxt,vals);Chart.defaults.font.family='Figtree, system-ui, sans-serif';Chart.defaults.font.size=12;Chart.defaults.animation.duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:500;Chart.defaults.plugins.legend.labels.usePointStyle=true;Chart.defaults.plugins.legend.labels.boxWidth=8}
+function chart(id,cfg){if(CH[id]){CH[id].destroy();delete CH[id]}const el=document.getElementById(id);if(!el)return;if(!window.Chart){el.parentNode.innerHTML='<div class="nochart">Las gráficas necesitan internet para cargar.</div>';return}
+  const c=C();Chart.defaults.color=c.mute;Chart.defaults.borderColor=c.line;CH[id]=new Chart(el,cfg)}
+const donut=(id,labels,data,colors,txt,lbl)=>chart(id,{type:'doughnut',data:{labels,datasets:[{data,backgroundColor:colors,borderColor:C().bg,borderWidth:3,hoverOffset:6}]},options:{responsive:true,maintainAspectRatio:false,cutout:'64%',plugins:{legend:{position:'bottom'},ct:{text:txt,label:lbl,color:C().ink,sub:C().mute},tooltip:{callbacks:{label:x=>{const s=x.dataset.data.reduce((a,b)=>a+b,0);return ` ${x.label}: ${x.raw} (${s?Math.round(x.raw*100/s):0}%)`}}}}}});
+const axes=(ix)=>({x:{grid:{display:ix!=='y'?false:true},ticks:{precision:0},beginAtZero:true},y:{grid:{display:ix==='y'?false:true},ticks:{precision:0,autoSkip:false},beginAtZero:true}});
+
+/* ---------- paneles ---------- */
+function pRes(){const t=tot(),esq=(ROWS.find(r=>r.name==='Esquipulas')||{n:0}).n,cl=ROWS.filter(r=>r.closer).reduce((s,r)=>s+r.n,0),pc=v=>t?Math.round(v*100/t):0,c=C();
+  const fora=Object.entries(AG.cols).filter(([n])=>FORA.has(n)).reduce((s,[n,a])=>s+cnt(a),0);
+  const top=ROWS.filter(r=>r.name!=='Sin dato').slice(0,10);
+  $('#p-res').innerHTML=`<h2 class="hl">${t?`${pc(t-esq)}% viene de fuera de Esquipulas; ${cl} alumnos viven más cerca de otra secundaria`:'Sin alumnos con este filtro'}</h2><p class="sub">${filt()} · distancias en línea recta, aproximadas</p>
+  <div class="kpis"><div class="kpi"><b>${t}</b><small>alumnos</small></div><div class="kpi"><b>${ROWS.filter(r=>r.name!=='Sin dato').length}</b><small>colonias de origen</small></div><div class="kpi"><b>${pc(esq)}%</b><small>viven en Esquipulas (${esq})</small></div><div class="kpi"><b>${pc(cl)}%</b><small>con otra secundaria más cerca (${cl})</small></div><div class="kpi"><b>${fora}</b><small>de otros municipios${XO?' (ocultos)':''}</small></div></div>
+  <div class="grid"><div class="card full"><h3>Las 10 colonias con más alumnos</h3><p class="n">Toca una barra para verla en el mapa.</p><div class="ch t"><canvas id="cTop"></canvas></div></div>
+  <div class="card"><h3>Por grado</h3><div class="ch"><canvas id="cGr"></canvas></div></div><div class="card"><h3>Por turno</h3><div class="ch"><canvas id="cTu"></canvas></div></div>
+  <div class="card full"><h3>Esquipulas contra el resto</h3><p class="n">Alumnos de la colonia de la escuela y de fuera, por grado.</p><div class="ch s"><canvas id="cEq"></canvas></div></div></div>`;
+  chart('cTop',{type:'bar',data:{labels:top.map(r=>r.name),datasets:[{data:top.map(r=>r.n),backgroundColor:top.map(r=>r.closer?c.warn:c.band[Math.min(4,r.band??0)]),borderRadius:4,borderSkipped:false,maxBarThickness:22}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:30}},scales:axes('y'),plugins:{legend:{display:false},vals:{on:1,color:c.ink},tooltip:{callbacks:{label:x=>{const r=top[x.dataIndex];return ` ${r.n} alumnos · ${km(r.d)} a la 21${r.closer?' · otra secundaria más cerca':''}`}}}},onClick:(e,el)=>{if(el.length)select(top[el[0].index].name,true,true)}}});
+  const g=[0,1,2].map(i=>ROWS.reduce((s,r)=>s+gr(r.a,i),0)),u=[0,1].map(i=>ROWS.reduce((s,r)=>s+tu(r.a,i),0));
+  donut('cGr',['1°','2°','3°'],g,c.g,g.reduce((a,b)=>a+b,0),'alumnos');donut('cTu',['Matutino','Mixto'],u,c.t,u.reduce((a,b)=>a+b,0),'alumnos');
+  const er=ROWS.find(r=>r.name==='Esquipulas');const eg=[0,1,2].map(i=>er?gr(er.a,i):0);
+  chart('cEq',{type:'bar',data:{labels:['1°','2°','3°'],datasets:[{label:'Esquipulas',data:eg,backgroundColor:c.ours,borderRadius:4,stack:'a'},{label:'Otras colonias',data:g.map((v,i)=>v-eg[i]),backgroundColor:c.band[2],borderRadius:4,stack:'a'}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:30}},scales:{x:{stacked:true,beginAtZero:true,ticks:{precision:0}},y:{stacked:true,grid:{display:false}}},plugins:{legend:{position:'bottom'},vals:{on:1,sum:1,last:1,color:c.ink}}}});
+}
+const filt=()=>[F.g?F.g+'° grado':'Todos los grados',F.t<0?'ambos turnos':F.t?'turno mixto':'turno matutino'].join(' · ');
+function nearList(p){return ALL().map(s=>({s,d:m(p,sLL(s))})).sort((a,b)=>a.d-b.d).slice(0,5)}
+function pCol(){const el=$('#p-col'),r=ROWS.find(x=>x.name===SEL),c=C();
+  if(!r){el.innerHTML=`<div class="empty"><b>Elige una colonia</b>Tócala en el mapa o búscala en la lista de arriba para ver cuántos alumnos vienen de ella.</div><div class="card"><h3>Todas las colonias</h3><ul class="list" style="margin-top:8px">${ROWS.slice(0,40).map(r=>`<li data-col="${esc(r.name)}" style="cursor:pointer"><span class="dot" style="--c:${r.p?MB[r.band]:'var(--line)'}"></span><span>${esc(r.name)}</span><span>${r.n}</span></li>`).join('')}</ul></div>`;return}
+  const t=tot(),pc=t?(r.n*100/t):0,rank=ROWS.findIndex(x=>x.name===r.name)+1,gg=[0,1,2].map(i=>gr(r.a,i));
+  el.innerHTML=`<p class="sub" style="margin:0">Colonia seleccionada</p><h2 class="hl" style="font-size:28px">${esc(r.name)}</h2>
+  <div class="big"><b>${r.n}</b><span>alumnos vienen de aquí · ${filt()}</span></div>
+  <div class="kpis" style="margin-top:12px"><div class="kpi"><b>${pc.toFixed(1)}%</b><small>del total de la escuela</small></div><div class="kpi"><b>#${rank}</b><small>de ${ROWS.length} colonias</small></div><div class="kpi"><b>${r.p?km(r.d):'—'}</b><small>a la 21 en línea recta</small></div></div>
+  <div class="grid"><div class="card"><h3>Participación en la escuela</h3><div class="ch s"><canvas id="cShare"></canvas></div></div><div class="card"><h3>Por grado</h3><div class="ch s"><canvas id="cCg"></canvas></div></div>
+  <div class="card full"><h3>Grado y turno</h3><div class="ch s"><canvas id="cCgt"></canvas></div></div>
+  ${r.p?`<div class="card full"><h3>¿Qué escuela les queda más cerca?</h3><p class="verdict" style="--c:${r.closer?c.warn:c.band[2]};margin:8px 0 10px">${r.near?(r.closer?`<b>${esc(r.near.s.n)}</b> les queda a ${km(r.near.d)}, <b>${km(r.d-r.near.d)} más cerca</b> que la 21, y aun así vienen a Esquipulas.`:`La 21 es la secundaria más cercana (o casi) para esta colonia.`):'No hay otras secundarias en el mapa.'}</p>
+   <ul class="list">${nearList(r.p.ll).map(x=>`<li><span class="dot" style="--c:${x.s.t==='nuestra'?c.ours:x.s.t==='secundaria'?c.sec:x.s.t==='primaria'?c.prim:c.part}"></span><span>${esc(x.s.n)}</span><span>${km(x.d)}</span></li>`).join('')}</ul>
+   <p class="note" style="margin:8px 0 0">Ubicación ${r.p.s==='m'?'encontrada con Mapbox':r.p.s==='c'?'tomada de tu captura':r.p.s==='u'?'corregida por ti':r.p.s==='o'?'encontrada en OpenStreetMap (revísala)':'estimada; corrígela con “Mover puntos” o con sus coordenadas'}.</p><div class="row"><input type="text" id="colLL" placeholder="Pegar coordenadas: 17.0xxx, -96.7xxx" aria-label="Coordenadas de la colonia"><button id="colLLgo" style="flex:0 0 auto">Colocar aquí</button></div></div>`:`<div class="card full"><p>${r.name==='Sin dato'?'Alumnos sin domicilio capturado en Credenciales.':'Esta colonia aún no está en el mapa. Activa “Mover puntos” y arrástrala… o usa Ajustes.'}</p></div>`}</div>`;
+  donut('cShare',[r.name,'Resto de la escuela'],[r.n,Math.max(0,t-r.n)],[c.ours,c.line],pc.toFixed(0)+'%','del total');
+  donut('cCg',['1°','2°','3°'],gg,c.g,r.n,'alumnos');
+  chart('cCgt',{type:'bar',data:{labels:['1°','2°','3°'],datasets:[0,1].filter(t=>F.t<0||F.t===t).map(t=>({label:t?'Mixto':'Matutino',data:[0,1,2].map(g=>F.g&&F.g!==g+1?0:r.a[g*2+t]),backgroundColor:c.t[t],borderRadius:4,maxBarThickness:46}))},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18}},scales:axes('x'),plugins:{legend:{position:'bottom'},vals:{on:1,color:c.ink}}}});
+}
+function pDis(){const c=C(),bd=[0,0,0,0,0];ROWS.forEach(r=>{if(r.p)bd[r.band]+=r.n});const t=bd.reduce((a,b)=>a+b,0);
+  const all=[];ROWS.forEach(r=>{if(r.p)all.push([r.d,r.n])});all.sort((a,b)=>a[0]-b[0]);let acc=0,med=0;for(const [d,n] of all){acc+=n;if(acc>=t/2){med=d;break}}const avg=t?all.reduce((s,[d,n])=>s+d*n,0)/t:0;
+  $('#p-dis').innerHTML=`<h2 class="hl">La mitad de los alumnos vive a menos de ${km(med)} de la escuela</h2><p class="sub">${filt()} · en línea recta, aproximado</p>
+  <div class="kpis"><div class="kpi"><b>${km(med)}</b><small>distancia mediana</small></div><div class="kpi"><b>${km(avg)}</b><small>distancia promedio</small></div><div class="kpi"><b>${t?Math.round((bd[2]+bd[3]+bd[4])*100/t):0}%</b><small>a 2 km o más</small></div></div>
+  <div class="grid"><div class="card full"><h3>Alumnos por distancia a la 21</h3><div class="ch"><canvas id="cBand"></canvas></div></div>
+  <div class="card full"><h3>Cada colonia: distancia contra número de alumnos</h3><p class="n">Arriba a la derecha: colonias lejanas con muchos alumnos. Naranja: tienen otra secundaria más cerca. Toca un círculo para seleccionarla.</p><div class="ch t"><canvas id="cBub"></canvas></div></div></div>`;
+  chart('cBand',{type:'bar',data:{labels:BN,datasets:[{data:bd,backgroundColor:c.band,borderRadius:5,maxBarThickness:60}]},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18}},scales:axes('x'),plugins:{legend:{display:false},vals:{on:1,color:c.ink},tooltip:{callbacks:{label:x=>` ${x.raw} alumnos (${t?Math.round(x.raw*100/t):0}%)`}}}}});
+  const pts=ROWS.filter(r=>r.p&&r.d<=9000);const mk=f=>pts.filter(f).map(r=>({x:+(r.d/1000).toFixed(2),y:r.n,r:4+Math.sqrt(r.n)*1.6,name:r.name}));
+  chart('cBub',{type:'bubble',data:{datasets:[{label:'La 21 es la más cercana',data:mk(r=>!r.closer),backgroundColor:c.band[2]+'bb',borderColor:c.band[3]},{label:'Otra secundaria más cerca',data:mk(r=>r.closer),backgroundColor:c.warn+'bb',borderColor:c.warn}]},
+   options:{responsive:true,maintainAspectRatio:false,scales:{x:{title:{display:true,text:'km a la 21'},beginAtZero:true},y:{title:{display:true,text:'alumnos'},beginAtZero:true,ticks:{precision:0}}},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{label:x=>` ${x.raw.name}: ${x.raw.y} alumnos, ${x.raw.x} km`}}},onClick:(e,el)=>{if(el.length){const p=CH.cBub.data.datasets[el[0].datasetIndex].data[el[0].index];select(p.name,true,true)}}}});
+}
+function pEsc(){const c=C(),sk=skipped(),fr=ROWS.filter(r=>r.closer),cl=fr.reduce((s,r)=>s+r.n,0);
+  $('#p-esc').innerHTML=`<h2 class="hl">${cl} alumnos pasan de largo por una secundaria más cercana</h2><p class="sub">Secundarias del mapa que quedan más cerca de su casa que la 21 (diferencia mayor a 150 m).</p>
+  <div class="grid"><div class="card full"><h3>Secundarias que les quedan más cerca</h3><p class="n">Alumnos de la 21 para quienes esa escuela está más cerca de casa.</p><div class="ch s"><canvas id="cSk"></canvas></div></div>
+  <div class="card full"><h3>Colonias que vienen de lejos</h3><div class="tw"><table class="stack"><thead><tr><th>Colonia</th><th class="r">Alumnos</th><th class="r">A la 21</th><th>Más cercana</th><th class="r">Distancia</th></tr></thead><tbody>${fr.length?fr.map(r=>`<tr data-col="${esc(r.name)}"><td data-l="Colonia">${esc(r.name)}</td><td class="r" data-l="Alumnos"><b>${r.n}</b></td><td class="r" data-l="A la 21">${km(r.d)}</td><td data-l="Más cercana">${esc(r.near.s.n)}</td><td class="r" data-l="Distancia">${km(r.near.d)}</td></tr>`).join(''):'<tr><td colspan="5">Ninguna con este filtro.</td></tr>'}</tbody></table></div></div>
+  <div class="card full"><h3>Escuelas en el mapa</h3><ul class="list" style="margin-top:8px">${ALL().filter(s=>!XO||inXo(s)).map(s=>`<li data-sch="${s.id}" style="cursor:pointer"><span class="dot" style="--c:${s.t==='nuestra'?c.ours:s.t==='secundaria'?c.sec:s.t==='primaria'?c.prim:c.part}"></span><span>${esc(s.n)} <span class="tag">${TN[s.t]}${s.mb?' · Mapbox':''}</span></span><span>${s.t==='nuestra'?'—':km(m(sLL(s),anchor()))}</span></li>`).join('')}</ul></div></div>`;
+  chart('cSk',{type:'bar',data:{labels:sk.map(x=>x.s.n),datasets:[{data:sk.map(x=>x.n),backgroundColor:c.sec,borderRadius:4,maxBarThickness:26}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:30}},scales:axes('y'),plugins:{legend:{display:false},vals:{on:1,color:c.ink},tooltip:{callbacks:{label:x=>` más cerca para ${x.raw} alumnos de ${sk[x.dataIndex].cols} colonias`}}},onClick:(e,el)=>{if(el.length)selectSch(sk[el[0].index].s.id)}}});
+}
+function pTab(){const el=$('#p-tab'),q=(el.querySelector('#find')||{value:''}).value;
+  const Cs=[['name','Colonia'],['n','Alumnos',1],['g1','1°',1],['g2','2°',1],['g3','3°',1],['tm','Mat.',1],['tx','Mixto',1],['d','A la 21',1],['near','Secundaria más cercana']];
+  const v=(r,k)=>k==='g1'?gr(r.a,0):k==='g2'?gr(r.a,1):k==='g3'?gr(r.a,2):k==='tm'?tu(r.a,0):k==='tx'?tu(r.a,1):k==='d'?(r.p?r.d:1e9):k==='near'?(r.near?r.near.s.n:'~'):r[k];
+  const nq=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const rs=ROWS.filter(r=>!q||nq(r.name).includes(nq(q))).sort((a,b)=>{const x=v(a,SORT.k),y=v(b,SORT.k);return (x>y?1:x<y?-1:0)*SORT.d});
+  el.innerHTML=`<h2 class="hl">Todas las colonias</h2><p class="sub">${ROWS.length} colonias · ${filt()} · toca una fila para verla en el mapa</p><input type="search" id="find" placeholder="Buscar colonia…" aria-label="Buscar colonia" value="${esc(q)}" style="width:min(100%,320px);margin-bottom:10px">
+  <div class="tw"><table class="stack"><thead><tr>${Cs.map(([k,l,r])=>`<th class="${r?'r':''}"><button data-sort="${k}">${l}${SORT.k===k?(SORT.d>0?' ▲':' ▼'):''}</button></th>`).join('')}</tr></thead><tbody>${rs.map(r=>`<tr data-col="${esc(r.name)}"><td data-l="Colonia">${esc(r.name)}${r.closer?' <span class="tag w">otra más cerca</span>':''}</td><td class="r" data-l="Alumnos"><b>${r.n}</b></td><td class="r" data-l="1°">${gr(r.a,0)}</td><td class="r" data-l="2°">${gr(r.a,1)}</td><td class="r" data-l="3°">${gr(r.a,2)}</td><td class="r" data-l="Matutino">${tu(r.a,0)}</td><td class="r" data-l="Mixto">${tu(r.a,1)}</td><td class="r" data-l="A la 21">${r.p?km(r.d):'—'}</td><td data-l="Más cercana">${r.near?esc(r.near.s.n)+' · '+km(r.near.d):'—'}</td></tr>`).join('')}</tbody></table></div>`;
+  const f=el.querySelector('#find');f.oninput=()=>{const p=f.selectionStart;pTab();const g=el.querySelector('#find');g.focus();g.setSelectionRange(p,p)};
+}
+function pAju(){$('#fuente').textContent=`${AG.total} alumnos${AG.fecha?' · exportado '+AG.fecha:''}.`;
+  $('#schList').innerHTML=SCH.map(s=>`<div class="row" style="align-items:center"><input type="text" value="${esc(s.n)}" data-ren="${s.id}" aria-label="Nombre de ${esc(s.n)}" style="flex:3 1 200px"><span class="tag" style="flex:0 0 auto">${TN[s.t]}</span><input type="text" data-sll="${s.id}" placeholder="lat, lon" aria-label="Coordenadas de ${esc(s.n)}" style="flex:1 1 140px">${s.t!=='nuestra'?`<button data-del="${s.id}" style="flex:0 0 auto">Quitar</button>`:''}</div>`).join('')}
+const PANELS={res:pRes,col:pCol,dis:pDis,esc:pEsc,tab:pTab,aju:pAju};
+function render(){PANELS[TAB]()}
+function tab(t){TAB=t;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p-'+t));$('#body').scrollTop=0;render()}
+function fillSel(){$('#selCol').innerHTML=`<option value="">Elegir colonia…</option>`+ROWS.map(r=>`<option value="${esc(r.name)}"${r.name===SEL?' selected':''}>${esc(r.name)} (${r.n})</option>`).join('')}
+function select(n,flyto,openTab){SEL=n;fillSel();drawCol();drawSel();if(n&&flyto)fly(ROWS.find(r=>r.name===n));if(n&&(openTab||TAB==='col'))tab('col');else render();if(openTab&&innerWidth<=900)view('dash')}
+function selectSch(id){const s=ALL().find(x=>x.id===id);if(!s||!map)return;SEL=null;fillSel();drawCol();drawSel();if(innerWidth<=900)view('map');map.flyTo(sLL(s),16,{duration:.7});setTimeout(()=>MK.sch[id]&&MK.sch[id].openTooltip(),800)}
+function refresh(){compute();fillSel();drawRings();drawSch();drawCol();drawSel();render()}
+function view(v){document.body.dataset.v=v;document.querySelectorAll('#mnav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),50);else setTimeout(render,30)}
+
+/* ---------- eventos ---------- */
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
+$('#tabs').onkeydown=e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const bs=[...document.querySelectorAll('#tabs button')],i=bs.findIndex(b=>b.dataset.t===TAB),j=(i+(e.key==='ArrowRight'?1:bs.length-1))%bs.length;tab(bs[j].dataset.t);bs[j].focus()};
+$('#selCol').onchange=e=>select(e.target.value||null,true,!!e.target.value);
+$('#fGr').onchange=e=>{F.g=+e.target.value;refresh()};$('#fTu').onchange=e=>{F.t=+e.target.value;refresh()};
+$('#mnav').onclick=e=>{const b=e.target.closest('button');if(b)view(b.dataset.v)};
+$('#baseSeg').onclick=e=>{const b=e.target.closest('button');if(b)setBase(b.dataset.b)};
+$('#layBtn').onclick=()=>{const o=$('#lay').classList.toggle('on');$('#layBtn').setAttribute('aria-expanded',o)};
+$('#lay').onchange=e=>{const t=e.target;if(t.id==='primKm'){SF.primKm=+t.value;st.sf=SF;save();drawRings();drawSch();return}
+  if(t.id==='xoOnly'){XO=t.checked;st.xo=XO;save();applyZone();refresh();return}
+  if(t.dataset.f){SF[t.dataset.f]=t.checked?1:0;st.sf=SF;save();drawRings();drawSch();if(TAB==='esc')render();return}
+  LAY[t.dataset.l]=t.checked?1:0;drawRings();drawSch();drawCol()};
+$('#lay').onclick=e=>{const b=e.target.closest('[data-all]');if(!b)return;const v=+b.dataset.all;['prim','sec','gen','tec','tele','fed','part','col'].forEach(k=>SF[k]=v);if(v)SF.primNear=0;syncLay();st.sf=SF;save();drawRings();drawSch()};
+function syncLay(){document.querySelectorAll('#lay [data-f]').forEach(i=>i.checked=!!SF[i.dataset.f]);$('#primKm').value=String(SF.primKm);$('#xoOnly').checked=XO}
+function applyZone(){if(!map)return;if(XO){map.setMinZoom(12);map.setMaxBounds(L.latLngBounds(XB).pad(.2));if(!L.latLngBounds(XB).contains(map.getCenter()))map.setView(anchor(),14)}else{map.setMaxBounds(null);map.setMinZoom(3)}}
+syncLay();
+$('#legT').onclick=()=>$('#legend').classList.toggle('open');
+const EDITTXT=$('#editTxt').textContent;
+function setEdit(on){EDIT=on;$('#editBtn').setAttribute('aria-pressed',on);$('#editBar').style.display=on?'flex':'none';if(on){SEL=null;drawSel();if(innerWidth<=900)view('map')}drawSch();drawCol()}
+$('#editBtn').onclick=()=>setEdit(!EDIT);$('#editDone').onclick=()=>{ADDING=null;$('#editTxt').textContent=EDITTXT;setEdit(false)};$('#goEdit').onclick=()=>setEdit(true);
+document.addEventListener('click',e=>{const c=e.target.closest('[data-col]'),s=e.target.closest('[data-sch]'),so=e.target.closest('[data-sort]'),go=e.target.closest('[data-go]'),dl=e.target.closest('[data-del]');
+  if(go){tab(go.dataset.go);if(innerWidth<=900)view('dash');return}
+  if(so){const k=so.dataset.sort;SORT=SORT.k===k?{k,d:-SORT.d}:{k,d:k==='name'||k==='near'?1:-1};pTab();return}
+  if(dl){SCH=SCH.filter(x=>x.id!==dl.dataset.del);st.sch=SCH;save();refresh();return}
+  if(c&&!c.closest('.leaflet-container')){select(c.dataset.col,true,TAB!=='col');if(innerWidth<=900)view('map');return}
+  if(s&&!s.closest('.leaflet-container'))selectSch(s.dataset.sch)});
+document.addEventListener('change',e=>{const r=e.target.dataset&&e.target.dataset.ren;if(r){const s=SCH.find(x=>x.id===r),v=e.target.value.trim();if(s&&v){s.n=v;st.sch=SCH;save();refresh()}}});
+$('#add').onclick=()=>{const n=$('#nn').value.trim();if(!n){$('#nn').focus();return}ADDING={n,t:$('#nt').value};$('#nn').value='';$('#editTxt').textContent=`Toca en el mapa el lugar de “${n}”.`;$('#editBar').style.display='flex';if(innerWidth<=900)view('map')};
+$('#up').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());let s=Array.isArray(j)?j:j.students||j.alumnos||j;if(!Array.isArray(s))s=Object.values(s);s=s.filter(x=>x&&typeof x==='object'&&'domicilio' in x);if(!s.length)throw 0;
+  const a=agregar(s);a.fecha=(j.exportedAt||'').slice(0,10)||f.name;AG=a;st.agg=a;save();refresh();const o=Object.keys(a.otras).length;$('#upmsg').textContent=`Listo: ${a.total} alumnos.${o?` ${o} colonias nuevas sin ubicar: aparecen en la Tabla.`:''}`}catch(err){$('#upmsg').textContent='No reconocí ese archivo. Debe ser el JSON exportado de Credenciales.'}e.target.value=''};
+$('#resetData').onclick=()=>{delete st.agg;AG=AGG0;save();refresh();$('#upmsg').textContent='Se restauraron los datos originales.'};
+$('#resetPos').onclick=()=>{delete st.pos;delete st.sch;delete st.anchor;delete st.osm;SCH=SCH0.map(o=>({...o}));save();SEL=null;refresh();map&&map.setView(anchor(),14)};
+$('#cp').onclick=async()=>{const t=JSON.stringify({ancla:st.anchor||null,colonias:st.pos||{},osm:st.osm||{},escuelas:SCH});$('#io').value=t;try{await navigator.clipboard.writeText(t);$('#iomsg').textContent='Copiado. Pégalo en la otra computadora y pulsa “Importar”.'}catch(e){$('#io').select();$('#iomsg').textContent='Selecciona el texto y cópialo con Ctrl+C.'}};
+$('#imp').onclick=()=>{try{const j=JSON.parse($('#io').value);if(j.ancla)st.anchor=j.ancla;if(j.colonias)st.pos=j.colonias;if(j.osm)st.osm=j.osm;if(Array.isArray(j.escuelas)&&j.escuelas.some(s=>s.t==='nuestra')){SCH=j.escuelas;st.sch=SCH}save();refresh();map&&map.setView(anchor(),14);$('#iomsg').textContent='Ubicaciones importadas.'}catch(e){$('#iomsg').textContent='El texto pegado no es válido.'}};
+// divisor arrastrable
+(()=>{const sp=$('#split'),app=$('#app');if(st.split)app.style.setProperty('--lw',st.split+'%');let on=false;
+  const mv=x=>{const b=app.getBoundingClientRect(),p=Math.min(75,Math.max(30,(x-b.left)/b.width*100));app.style.setProperty('--lw',p.toFixed(1)+'%');st.split=+p.toFixed(1);map&&map.invalidateSize()};
+  sp.onpointerdown=e=>{on=true;sp.setPointerCapture(e.pointerId)};sp.onpointermove=e=>{if(on)mv(e.clientX)};sp.onpointerup=()=>{on=false;save();Object.values(CH).forEach(c=>c.resize())};
+  sp.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const cur=st.split||58;const p=cur+(e.key==='ArrowLeft'?-3:3);mv(app.getBoundingClientRect().left+app.getBoundingClientRect().width*p/100);save()}}})();
+new MutationObserver(()=>{refresh();if(!tilesOk)drawFallback()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>refresh());
+
+/* ---------- coordenadas exactas y OpenStreetMap ---------- */
+function parseLL(t){t=String(t||'').trim();let m=t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||t.match(/(-?\d{1,2}\.\d+)\s*[,\s]\s*(-?\d{1,3}\.\d+)/);
+  if(!m)return null;let a=+m[1],b=+m[2];if(a<-90||a>90){[a,b]=[b,a]}if(a<14||a>19||b>-93||b<-99)return null;return [a,b]}
+function placeOurs(txt,msgEl){const p=parseLL(txt);if(!p){msgEl.textContent='No reconocí las coordenadas. Deben verse como 17.02345, -96.72789.';return}
+  st.anchor=p;save();refresh();msgEl.textContent='Listo: la 21 quedó en '+p[0].toFixed(5)+', '+p[1].toFixed(5)+'.';if(map){map.setView(p,16);if(innerWidth<=900)view('map')}}
+$('#fixBtn').onclick=()=>{const o=$('#fixBox').classList.toggle('on');$('#fixBtn').setAttribute('aria-expanded',o);if(o)$('#fixIn').focus()};
+$('#fixGo').onclick=()=>placeOurs($('#fixIn').value,$('#fixMsg'));$('#fixGo2').onclick=()=>placeOurs($('#fixIn2').value,$('#fixMsg2'));
+$('#fixIn').onkeydown=e=>{if(e.key==='Enter')$('#fixGo').click()};
+document.addEventListener('click',e=>{if(e.target.id==='colLLgo'&&SEL){const p=parseLL($('#colLL').value);if(!p){$('#colLL').value='';$('#colLL').placeholder='Formato: 17.0xxx, -96.7xxx';return}st.pos=st.pos||{};st.pos[SEL]=p;save();refresh();fly(ROWS.find(r=>r.name===SEL))}});
+document.addEventListener('change',e=>{const id=e.target.dataset&&e.target.dataset.sll;if(!id)return;const p=parseLL(e.target.value),s=SCH.find(x=>x.id===id);if(!p||!s){e.target.value='';e.target.placeholder='Formato no válido';return}
+  if(s.t==='nuestra')st.anchor=p;else{s.lat=p[0];s.lon=p[1];st.sch=SCH}save();refresh()});
+const FORA=new Set(['Cuilapam de Guerrero','San Pedro Ixtlahuaca','Santa Catarina Quiané','San Raymundo Jalpan','Santa Cruz Mixtepec']);
+const QN={'Centro Xoxocotlán':['Santa Cruz Xoxocotlán, Oaxaca'],'Nazareno':['Lomas de Nazareno, Santa Cruz Xoxocotlán','Jesús Nazareno, Santa Cruz Xoxocotlán'],'2ª Ampliación':['Segunda Ampliación, Santa Cruz Xoxocotlán'],'Esquipulas':['Esquipulas, Santa Cruz Xoxocotlán']};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function osmFind(q,vb){const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=mx&accept-language=es${vb}&q=${encodeURIComponent(q)}`;const r=await fetch(u);if(!r.ok)throw new Error(r.status);const j=await r.json();return j[0]?[+j[0].lat,+j[0].lon]:null}
+$('#osmBtn').onclick=async()=>{const b=$('#osmBtn'),msg=$('#osmMsg');b.disabled=true;st.osm=st.osm||{};
+  const names=Object.keys(AG.cols).filter(n=>n!=='Sin dato'&&!/^Otra: /.test(n)&&!(st.pos&&st.pos[n]));const a=anchor(),miss=[];let found=0;
+  for(let i=0;i<names.length;i++){const n=names[i];msg.textContent=`Buscando ${i+1} de ${names.length}: ${n}…`;
+    const far=FORA.has(n),vb=far?'':`&bounded=1&viewbox=${(a[1]-.07).toFixed(4)},${(a[0]+.07).toFixed(4)},${(a[1]+.07).toFixed(4)},${(a[0]-.07).toFixed(4)}`;
+    const qs=far?[n+', Oaxaca']:(QN[n]||['Colonia '+n+', Santa Cruz Xoxocotlán',n+', Santa Cruz Xoxocotlán']);let p=null;
+    try{for(const q of qs){p=await osmFind(q,vb);await wait(1100);if(p)break}}catch(err){msg.textContent='No se pudo conectar con OpenStreetMap. Funciona con la app abierta desde GitHub Pages o tu computadora con internet (no en la vista previa de Claude).';b.disabled=false;return}
+    if(p){st.osm[n]=p;found++}else miss.push(n);save()}
+  b.disabled=false;refresh();msg.textContent=`Ubicadas ${found} de ${names.length} colonias.${miss.length?' No encontradas (quedan estimadas): '+miss.join(', ')+'.':''} Revisa en el mapa las que se vean fuera de lugar.`};
+$('#osmClr').onclick=()=>{delete st.osm;save();refresh();$('#osmMsg').textContent='Se quitaron las ubicaciones de OpenStreetMap.'};
+
+/* ---------- Mapbox en vivo: colonias y escuelas ---------- */
+const MBX={};let SCHX=[];
+function TOKEN(){return st.token||TOKEN0}
+function ALL(){return SCH.concat(SCHX)}
+const nm=x=>String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+async function mbJSON(u){const r=await fetch(u+(u.includes('?')?'&':'?')+'access_token='+TOKEN());if(!r.ok)throw new Error(r.status);return r.json()}
+async function mbColonias(){if(!TOKEN())return;const a=anchor(),msg=$('#mbMsg'),names=Object.keys(AG.cols).filter(n=>n!=='Sin dato'&&!/^Otra: /.test(n)&&!(XO&&FORA.has(n)));let ok=0,miss=[];
+  for(const k in MBX)delete MBX[k];
+  const one=async n=>{const far=FORA.has(n),q=far?n+', Oaxaca':(n==='Centro Xoxocotlán'?'Santa Cruz Xoxocotlán, Oaxaca':n+', Santa Cruz Xoxocotlán, Oaxaca');
+    const types=far||n==='Centro Xoxocotlán'?'place,locality':'neighborhood,locality';
+    try{const j=await mbJSON(`https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(q)}&country=mx&language=es&limit=1&types=${types}&proximity=${a[1]},${a[0]}`);
+      const f=j.features&&j.features[0];if(!f){miss.push(n);return}const c=f.geometry.coordinates,ll2=[c[1],c[0]],d=m(ll2,a);
+      const fn=nm(f.properties.name||''),want=nm(n).replace(/^(barrio|col|colonia) /,'');
+      if((far&&d<40000)||(!far&&d<7000&&(fn.includes(want.split(' ').slice(-1)[0])||want.includes(fn.split(' ').slice(-1)[0])||n==='Centro Xoxocotlán'))){MBX[n]=ll2;ok++}else miss.push(n)}catch(e){if(String(e.message)==='401')throw e;miss.push(n)}};
+  try{for(let i=0;i<names.length;i+=8){await Promise.all(names.slice(i,i+8).map(one));msg&&(msg.textContent=`Buscando colonias en Mapbox… ${Math.min(i+8,names.length)} de ${names.length}`)}}
+  catch(e){msg&&(msg.textContent='Mapbox rechazó el token (401). Pega uno válido abajo.');return}
+  msg&&(msg.textContent=`Mapbox ubicó ${ok} de ${names.length} colonias.${miss.length?' Sin ubicar (quedan como estaban): '+miss.join(', ')+'.':''}`);refresh()}
+const SKIP=/jard[ií]n de ni|kinder|preescolar|supervisi|capacitaci|idioma|estilismo|mec[aá]nica|taekwondo|preparatoria|bachiller|ieea|aventur|universidad|guarder|estancia|academia/i;
+async function mbEscuelas(){if(!TOKEN())return;const a=anchor(),seen=new Set(),out=[];
+  const [[la0,lo0],[la1,lo1]]=XB,boxes=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)boxes.push([lo0+(lo1-lo0)*j/3,la0+(la1-la0)*i/3,lo0+(lo1-lo0)*(j+1)/3,la0+(la1-la0)*(i+1)/3]);
+  const bb=[lo0,la0,lo1,la1].join(','),have=ALL().filter(s=>!s.mb).map(s=>nm(s.n));
+  const take=f=>{const p=f.properties||{},id=p.mapbox_id||f.id,name=p.name||'',cats=(p.poi_category||[]).join(' '),addr=[p.full_address,p.place_formatted,p.address].filter(Boolean).join(' ');if(!id||seen.has(id)||!f.geometry)return;seen.add(id);
+    if(SKIP.test(name)||/21 de noviembre/i.test(name))return;const t=/telesecundaria|secundaria/i.test(name+' '+cats)?'secundaria':/primaria/i.test(name+' '+cats)?'primaria':/colegio|instituto|liceo/i.test(name)?'particular':null;if(!t)return;
+    const key=nm(name).replace(/^(escuela|esc) (primaria|secundaria)? ?(matutina|vespertina)? ?/,'');if(have.some(h=>key.length>4&&h.includes(key.split(' ').slice(-2).join(' '))))return;
+    const c=f.geometry.coordinates;out.push({id:'mb_'+id.slice(-12),n:name,t,lat:c[1],lon:c[0],mb:1,xo:/xoxocotl/i.test(addr)})};
+  try{for(const b of boxes){const j=await mbJSON(`https://api.mapbox.com/search/searchbox/v1/category/school?bbox=${b.map(v=>v.toFixed(5)).join(',')}&limit=25&language=es&proximity=${a[1]},${a[0]}`);(j.features||[]).forEach(take)}
+    for(const q of ['escuela secundaria','secundaria técnica','telesecundaria','secundaria general','escuela primaria']){const j=await mbJSON(`https://api.mapbox.com/search/searchbox/v1/forward?q=${encodeURIComponent(q)}&bbox=${bb}&limit=10&language=es&country=mx&proximity=${a[1]},${a[0]}`);(j.features||[]).forEach(take)}}
+  catch(e){if(!out.length)return}
+  SCHX=out;refresh()}
+$('#tokGo').onclick=()=>{const v=$('#tokIn').value.trim();if(!/^pk\./.test(v)){$('#mbMsg').textContent='El token debe empezar con pk.';return}st.token=v;save();mbBad=false;mbErr=0;setBase(baseKind);mbColonias();mbEscuelas()};
+$('#mbRe').onclick=()=>{mbColonias();mbEscuelas()};
+compute();initMap();applyZone();refresh();mbColonias();mbEscuelas();
+}
+</script>
+</body></html>
