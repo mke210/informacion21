@@ -2,7 +2,7 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Procedencia de alumnos por colonia</title>
-<meta name="claude:search" content="Mapa de calles interactivo, como un mapa en línea, con las escuelas primarias y secundarias de una zona y burbujas por colonia que muestran cuántos alumnos de una secundaria viven ahí. A un lado, un tablero con menú de pestañas: resumen, detalle de la colonia seleccionada, distancias, otras escuelas, tabla y ajustes, con gráficas de dona, barras y burbujas. Se pueden filtrar grado y turno, arrastrar puntos para corregirlos y subir un nuevo archivo de datos.">
+<meta name="claude:search" content="Mapa de calles interactivo, como un mapa en línea, con las escuelas primarias y secundarias de una zona y burbujas por colonia que muestran cuántos alumnos de una secundaria viven ahí. A un lado, un tablero con menú de pestañas: resumen, detalle de la colonia seleccionada, distancias, otras escuelas, primarias recomendadas para invitar, tabla y ajustes, con gráficas de dona, barras y burbujas. Se pueden filtrar grado y turno, arrastrar puntos para corregirlos y subir un nuevo archivo de datos.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -142,6 +142,11 @@ tbody tr[data-col]{cursor:pointer}tbody tr[data-col]:hover{background:var(--card
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.row>*{flex:1 1 140px}
 textarea{width:100%;min-height:90px;font:12.5px/1.4 ui-monospace,monospace;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
 .note{color:var(--mute);font-size:13px}
+.inv{display:grid;gap:10px}.ic{border:1px solid var(--line);border-left:5px solid var(--c);border-radius:12px;padding:12px 14px;display:grid;gap:6px}
+.ic h4{margin:0;font-size:16px;line-height:1.25}.ic .meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13.5px;color:var(--mute)}.ic .meta b{color:var(--ink);font-variant-numeric:tabular-nums}
+.ic p{margin:0;font-size:14px}.ic .acts{display:flex;gap:6px;flex-wrap:wrap}.ic .acts button{min-height:36px;font-size:14px}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:20px;background:var(--c);color:#fff;margin-right:6px}
+.fbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}.fbar button{min-height:36px;font-size:14px}.fbar button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.fbar select{min-height:36px}
 .mnav{display:none}
 @media(max-width:1100px){.grid{grid-template-columns:1fr}}
 @media(max-width:900px){.app{grid-template-columns:1fr}.split{display:none}body[data-v=map] #dashPane,body[data-v=dash] #mapPane{display:none}
@@ -155,6 +160,7 @@ textarea{width:100%;min-height:90px;font:12.5px/1.4 ui-monospace,monospace;borde
       <button role="tab" data-t="col" aria-selected="false">Colonia</button>
       <button role="tab" data-t="dis" aria-selected="false">Distancias</button>
       <button role="tab" data-t="esc" aria-selected="false">Otras escuelas</button>
+      <button role="tab" data-t="inv" aria-selected="false">Invitaciones</button>
       <button role="tab" data-t="tab" aria-selected="false">Tabla</button>
       <button role="tab" data-t="aju" aria-selected="false">Ajustes</button>
     </nav>
@@ -163,6 +169,7 @@ textarea{width:100%;min-height:90px;font:12.5px/1.4 ui-monospace,monospace;borde
       <div class="panel" id="p-col"></div>
       <div class="panel" id="p-dis"></div>
       <div class="panel" id="p-esc"></div>
+      <div class="panel" id="p-inv"></div>
       <div class="panel" id="p-tab"></div>
       <div class="panel" id="p-aju">
         <h2 class="hl">Datos y ubicaciones</h2>
@@ -477,12 +484,15 @@ function pTab(){const el=$('#p-tab'),q=(el.querySelector('#find')||{value:''}).v
 }
 function pAju(){$('#fuente').textContent=`${AG.total} alumnos${AG.fecha?' · exportado '+AG.fecha:''}.`;
   $('#schList').innerHTML=SCH.map(s=>`<div class="row" style="align-items:center"><input type="text" value="${esc(s.n)}" data-ren="${s.id}" aria-label="Nombre de ${esc(s.n)}" style="flex:3 1 200px"><span class="tag" style="flex:0 0 auto">${TN[s.t]}</span><input type="text" data-sll="${s.id}" placeholder="lat, lon" aria-label="Coordenadas de ${esc(s.n)}" style="flex:1 1 140px">${s.t!=='nuestra'?`<button data-del="${s.id}" style="flex:0 0 auto">Quitar</button>`:''}</div>`).join('')}
-const PANELS={res:pRes,col:pCol,dis:pDis,esc:pEsc,tab:pTab,aju:pAju};
+const PANELS={res:pRes,col:pCol,dis:pDis,esc:pEsc,inv:pInv,tab:pTab,aju:pAju};
 function render(){PANELS[TAB]()}
 function tab(t){TAB=t;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p-'+t));$('#body').scrollTop=0;render()}
 function fillSel(){$('#selCol').innerHTML=`<option value="">Elegir colonia…</option>`+ROWS.map(r=>`<option value="${esc(r.name)}"${r.name===SEL?' selected':''}>${esc(r.name)} (${r.n})</option>`).join('')}
 function select(n,flyto,openTab){SEL=n;fillSel();drawCol();drawSel();if(n&&flyto)fly(ROWS.find(r=>r.name===n));if(n&&(openTab||TAB==='col'))tab('col');else render();if(openTab&&innerWidth<=900)view('dash')}
-function selectSch(id){const s=ALL().find(x=>x.id===id);if(!s||!map)return;SEL=null;fillSel();drawCol();drawSel();if(innerWidth<=900)view('map');map.flyTo(sLL(s),16,{duration:.7});setTimeout(()=>MK.sch[id]&&MK.sch[id].openTooltip(),800)}
+function selectSch(id,rad){const s=ALL().find(x=>x.id===id);if(!s||!map)return;SEL=null;fillSel();drawCol();drawSel();if(innerWidth<=900)view('map');const p=sLL(s);
+  if(rad){L.circle(p,{radius:rad,color:C().prim,weight:2,dashArray:'4 6',fillOpacity:.06,interactive:false}).addTo(LG.sel);L.polyline([p,anchor()],{color:C().ours,weight:3,dashArray:'6 6',interactive:false}).addTo(LG.sel)}
+  if(!MK.sch[id])L.marker(p,{icon:L.divIcon({className:'',html:`<div class="pin" style="--c:${C().prim}"><b>P</b></div>`,iconSize:[26,26],iconAnchor:[13,31]})}).bindTooltip(esc(s.n),{permanent:true,direction:'top',offset:[0,-28],className:'tt'}).addTo(LG.sel);
+  map.flyTo(p,rad?15:16,{duration:.7});setTimeout(()=>MK.sch[id]&&MK.sch[id].openTooltip(),800)}
 function refresh(){compute();fillSel();drawRings();drawSch();drawCol();drawSel();render()}
 function view(v){document.body.dataset.v=v;document.querySelectorAll('#mnav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),50);else setTimeout(render,30)}
 
@@ -584,6 +594,45 @@ async function mbEscuelas(){if(!TOKEN())return;const a=anchor(),seen=new Set(),o
   SCHX=out;refresh()}
 $('#tokGo').onclick=()=>{const v=$('#tokIn').value.trim();if(!/^pk\./.test(v)){$('#mbMsg').textContent='El token debe empezar con pk.';return}st.token=v;save();mbBad=false;mbErr=0;setBase(baseKind);mbColonias();mbEscuelas()};
 $('#mbRe').onclick=()=>{mbColonias();mbEscuelas()};
+
+/* ---------- Invitaciones a primarias ---------- */
+const INV={r:1000,cat:'all'};
+const CATS={alta:['Prioridad alta','#e24d3b','Cerca de la 21 y en una zona donde ya viven muchos de nuestros alumnos: sus egresados son candidatos naturales.'],
+  lejos:['Zona lejana con alumnos','#f47230','Queda lejos, pero de sus alrededores ya vienen alumnos a la 21: las familias ya confían en la escuela y recorren la distancia.'],
+  oport:['Oportunidad de crecer','#257de0','Está cerca de la 21, pero de esa zona vienen pocos alumnos: una invitación puede atraer familias nuevas.'],
+  baja:['Prioridad baja','#8a94a3','Lejos de la 21 y con pocos alumnos en la zona.']};
+function invRows(){const o=anchor();
+  return ALL().filter(s=>s.t==='primaria'&&(!XO||inXo(s))).map(s=>{const p=sLL(s),d=m(p,o);
+    const cols=ROWS.filter(r=>r.p&&m(r.p.ll,p)<=INV.r).map(r=>({name:r.name,n:r.n})).sort((a,b)=>b.n-a.n),al=cols.reduce((a,c)=>a+c.n,0);
+    let ns=null;for(const x of ALL())if(x.t==='secundaria'&&(!XO||inXo(x))){const dd=m(p,sLL(x));if(!ns||dd<ns.d)ns={s:x,d:dd}}const comp=!!ns&&ns.d+150<d;
+    const cat=d<=1500&&al>=10?'alta':d>1500&&al>=5?'lejos':d<=2000?'oport':'baja';
+    const score=al+(d<=1000?10:d<=1500?7:d<=3000?3:0)-(comp?2:0);
+    return {s,d,cols,al,ns,comp,cat,score}}).sort((a,b)=>({alta:0,lejos:1,oport:2,baja:3}[a.cat]-{alta:0,lejos:1,oport:2,baja:3}[b.cat])||b.score-a.score)}
+function pInv(){const el=$('#p-inv'),all=invRows(),rs=all.filter(x=>INV.cat==='all'||x.cat===INV.cat),c=C(),cnt=k=>all.filter(x=>x.cat===k).length,rk=INV.r>=1000?(INV.r/1000)+' km':INV.r+' m';
+  const reco=all.filter(x=>x.cat==='alta'||x.cat==='lejos').length;
+  el.innerHTML=`<h2 class="hl">${all.length?`${reco} primaria${reco===1?'':'s'} para invitar primero, de ${all.length} en el mapa`:'No hay primarias en el mapa'}</h2>
+  <p class="sub">Se cuentan nuestros alumnos que viven a menos de ${rk} de cada primaria (${filt()}). Las colonias con ubicación estimada pueden mover el resultado.</p>
+  <div class="fbar"><span class="note">Zona alrededor de cada primaria:</span><select id="invR" aria-label="Radio"><option value="500">500 m</option><option value="1000">1 km</option><option value="1500">1.5 km</option></select>
+   <button id="invCp">Copiar lista para oficios</button></div>
+  <div class="fbar" id="invCat"><button data-c="all" aria-pressed="${INV.cat==='all'}">Todas (${all.length})</button>${Object.keys(CATS).map(k=>`<button data-c="${k}" aria-pressed="${INV.cat===k}"><span class="pill" style="--c:${CATS[k][1]};margin:0 4px 0 0;padding:0 6px">&nbsp;</span>${CATS[k][0]} (${cnt(k)})</button>`).join('')}</div>
+  <div class="grid" style="margin-bottom:12px"><div class="card full"><h3>Alumnos de la 21 que viven cerca de cada primaria</h3><p class="n">El color indica la prioridad. Toca una barra para verla en el mapa.</p><div class="ch" style="height:${Math.max(180,Math.min(rs.length,14)*30+50)}px"><canvas id="cInv"></canvas></div></div></div>
+  <div class="inv">${rs.length?rs.map((x,i)=>`<div class="ic" style="--c:${CATS[x.cat][1]}"><div><span class="pill" style="--c:${CATS[x.cat][1]}">${CATS[x.cat][0]}</span>${x.comp?'<span class="tag w">otra secundaria le queda más cerca</span>':''}</div>
+    <h4>${i+1}. ${esc(x.s.n)}${x.s.mb?' <span class="tag">Mapbox</span>':''}</h4>
+    <div class="meta"><span><b>${x.al}</b> alumnos nuestros viven cerca</span><span>a <b>${km(x.d)}</b> de la 21</span>${x.ns?`<span>secundaria más cercana: <b>${esc(x.ns.s.n)}</b> (${km(x.ns.d)})</span>`:''}</div>
+    <p>${CATS[x.cat][2]}${x.comp?' Conviene destacar lo que ofrece la 21 frente a la secundaria más cercana.':''}</p>
+    ${x.cols.length?`<p class="note">Colonias cercanas: ${x.cols.slice(0,5).map(c=>esc(c.name)+' ('+c.n+')').join(', ')}${x.cols.length>5?'…':''}</p>`:''}
+    <div class="acts"><button data-invmap="${x.s.id}">Ver en el mapa</button></div></div>`).join(''):'<p class="note">Ninguna primaria en esta categoría.</p>'}</div>
+  <p class="note" style="margin-top:12px">Se incluyen las primarias de tus capturas y, con la app abierta desde GitHub Pages, las registradas en Mapbox dentro de Xoxocotlán. Si falta alguna, agrégala en Ajustes.</p>`;
+  $('#invR').value=String(INV.r);
+  const top=rs.slice(0,14);
+  chart('cInv',{type:'bar',data:{labels:top.map(x=>{const t=x.s.n.replace(/^(Escuela )?Primaria (matutina |vespertina )?/i,'').replace(/[“”"]/g,'');return t.length>24?t.slice(0,23)+'…':t}),datasets:[{data:top.map(x=>x.al),backgroundColor:top.map(x=>CATS[x.cat][1]),borderRadius:4,maxBarThickness:20}]},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:30}},scales:axes('y'),plugins:{legend:{display:false},vals:{on:1,color:c.ink},tooltip:{callbacks:{label:x=>{const r=top[x.dataIndex];return ` ${r.al} alumnos cerca · ${km(r.d)} de la 21 · ${CATS[r.cat][0]}`}}}},onClick:(e,els)=>{if(els.length)selectSch(top[els[0].index].s.id,INV.r)}}});
+  $('#invR').onchange=e=>{INV.r=+e.target.value;pInv()};
+  $('#invCat').onclick=e=>{const b=e.target.closest('[data-c]');if(b){INV.cat=b.dataset.c;pInv()}};
+  $('#invCp').onclick=async()=>{const t='Primarias para invitar — Esc. Sec. Gral. "21 de Noviembre"\n'+all.filter(x=>x.cat!=='baja').map((x,i)=>`${i+1}. ${x.s.n} — ${CATS[x.cat][0]} — ${x.al} alumnos nuestros viven cerca — ${km(x.d)} de la escuela`).join('\n');
+    try{await navigator.clipboard.writeText(t);$('#invCp').textContent='Lista copiada'}catch(err){$('#invCp').textContent='No se pudo copiar'}setTimeout(()=>{const b=$('#invCp');if(b)b.textContent='Copiar lista para oficios'},2000)};
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-invmap]');if(b){selectSch(b.dataset.invmap,INV.r);if(innerWidth<=900)view('map')}});
 compute();initMap();applyZone();refresh();mbColonias();mbEscuelas();
 }
 </script>
